@@ -1,4 +1,4 @@
-/ Fill markouts for a lowlat-mm blotter: where the mid went after each fill.
+/ Fill markouts for a market-making-engine blotter: where the mid went after each fill.
 
 /   q analytics/markouts.q -feed data/es_feed.csv -fills trades.csv [-out markouts.csv]
 

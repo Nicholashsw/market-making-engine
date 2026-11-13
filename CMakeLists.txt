@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(lowlat_mm CXX)
+project(market_making_engine CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -17,7 +17,7 @@ endif()
 # --- Engine library ---------------------------------------------------------
 # Compiled into a single static lib consumed by both the runner and the
 # test binary. Headers live alongside the sources.
-add_library(lowlat_mm_core STATIC
+add_library(mm_engine_core STATIC
     core/Events.cpp
     orderbook/OrderBook.cpp
     market_data/CsvFeedReader.cpp
@@ -27,11 +27,11 @@ add_library(lowlat_mm_core STATIC
     strategy/MarketMaker.cpp
     backtest/BacktestDriver.cpp
 )
-target_include_directories(lowlat_mm_core PUBLIC ${CMAKE_SOURCE_DIR})
+target_include_directories(mm_engine_core PUBLIC ${CMAKE_SOURCE_DIR})
 
 # --- Runner -----------------------------------------------------------------
 add_executable(run_backtest apps/run_backtest.cpp)
-target_link_libraries(run_backtest PRIVATE lowlat_mm_core)
+target_link_libraries(run_backtest PRIVATE mm_engine_core)
 
 # --- Tests ------------------------------------------------------------------
 enable_testing()
@@ -44,5 +44,5 @@ add_executable(unit_tests
     tests/test_strategy.cpp
 )
 target_include_directories(unit_tests PRIVATE third_party)
-target_link_libraries(unit_tests PRIVATE lowlat_mm_core)
+target_link_libraries(unit_tests PRIVATE mm_engine_core)
 add_test(NAME unit_tests COMMAND unit_tests)

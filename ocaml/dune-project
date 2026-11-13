@@ -10,7 +10,7 @@
 
 (package
  (name lobsim)
- (synopsis "Price-time matching engine and queue-aware replay for lowlat-mm")
+ (synopsis "Price-time matching engine and queue-aware replay for market-making-engine")
  (depends
   (ocaml (>= 4.14))
   dune

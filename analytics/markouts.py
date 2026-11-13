@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Fill markouts for a lowlat-mm blotter, in pandas: the same table as markouts.q.
+Fill markouts for a market-making-engine blotter, in pandas: the same table as markouts.q.
 
     python3 analytics/markouts.py --feed data/es_feed.csv --fills trades.csv [--out markouts.csv]
 

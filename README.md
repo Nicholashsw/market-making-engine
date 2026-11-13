@@ -1,4 +1,4 @@
-# lowlat-mm
+# market-making-engine
 
 A modular C++20 prototype of an event-driven market-making and execution engine,
 built for learning and as a portfolio piece. The goal is *not* a production
@@ -89,7 +89,7 @@ cmake --build build -j
 This produces:
 - `build/run_backtest`: the CLI
 - `build/unit_tests`: Catch2 test binary
-- `build/liblowlat_mm_core.a`: the engine static library
+- `build/libmm_engine_core.a`: the engine static library
 
 ## Run
 
@@ -347,7 +347,7 @@ This is an educational prototype. Its limits:
    touch, no partials). `ocaml/` replays the same strategy with queue
    position tracked from trade prints and partial fills.
 
-8. **The "low latency" in the project name is aspirational.** The hot
+8. **This is not a low-latency system.** The hot
    path uses `std::map`, `std::unordered_map`, and `std::variant`, which
    is fine for a backtest but not appropriate for a real trading-loop
    binary. The patterns are right; the data structures would need
