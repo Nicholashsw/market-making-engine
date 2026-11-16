@@ -165,3 +165,235 @@ trigger uses peak equity as the watermark, computed as
 
 These are all reasonable next steps; none of them require restructuring
 what's already here.
+
+## Components and how events flow
+
+```
+                    ┌──────────────────┐
+                    │  CSV feed reader │
+                    └────────┬─────────┘
+                             │ TopOfBookEvent
+                             ▼
+┌────────────┐   md   ┌────────────────┐   new/cancel    ┌──────────┐
+│  Strategy  │◀──────│  BacktestDriver │────────────────▶│   OMS    │
+│ (MarketMkr)│       │   (event loop)  │                 └────┬─────┘
+└─────┬──────┘       │  + EventBus     │                      │
+      │ submit/cancel│                 │◀─── ack/fill ────────┤
+      ▼              │                 │                      ▼
+   ┌──────┐          │                 │              ┌───────────────┐
+   │ Risk │◀─────────┤                 │              │   Exchange    │
+   └──────┘          └────────┬────────┘              │   Simulator   │
+                              │ apply_top             └───────────────┘
+                              ▼
+                       ┌─────────────┐
+                       │  OrderBook  │
+                       └─────────────┘
+```
+
+The driver pumps the queue and hands each event to the right component. The OMS emits
+`NewOrderEvent` and `CancelOrderEvent`, which the driver reschedules with the strategy-to-exchange
+latency; the simulator emits `AckEvent` and `FillEvent`, which the driver reschedules with the
+exchange-to-strategy latency. Events are a `std::variant` rather than a class hierarchy: the set
+of event types is closed and known at compile time, so `std::visit` gives better cache locality
+and explicit handling at every call site.
+
+| Folder        | Responsibility                                                   |
+|---------------|------------------------------------------------------------------|
+| `core/`       | Numeric types (tick-int prices), event variant, bus, logger      |
+| `market_data/`| CSV feed reader and symbol interning                             |
+| `orderbook/`  | Top-of-book + depth book (std::map for clarity)                  |
+| `execution/`  | OMS: order state machine, fill handling, position tracking       |
+| `risk/`       | Pre-trade checks (max position/order/open qty), kill switch, drawdown |
+| `simulator/`  | Exchange simulator: ack latency, marketable fills, passive fills |
+| `strategy/`   | Base interface + inventory-aware market maker                    |
+| `backtest/`   | Driver, PnL/inventory time series, trade blotter                 |
+| `apps/`       | `run_backtest` CLI                                               |
+| `tests/`      | Catch2 unit tests for the order book, OMS, risk, simulator and strategy |
+
+## Single-day console output (ESZ6, 16 October 2026)
+
+```
+# loaded 8406677 md events for symbol ESZ6
+
+=== Backtest summary ===
+symbol              : ESZ6
+md events           : 8406677
+orders submitted    : 556508
+fills               : 77
+ending position     : 10
+last mid (ticks)    : 30812
+realized PnL        : 622.5000  (2490.0000 ticks)
+unrealized PnL      : -20.0000  (-80.0000 ticks)
+total PnL           : 602.5000  (2410.0000 ticks)
+max drawdown        : 552.5000  (2210.0000 ticks)
+kill switch tripped : no
+```
+
+PnL is in ticks times contracts (the first figure is ticks times `tick_size`, that is index
+points times contracts). At US$12.50 a tick, total PnL is about US$30,100 and the max drawdown
+about US$27,600. The run took about 18 minutes on an 8 GB laptop. The second engine with the
+touch rule gives the same summary and a byte-identical fill blotter in 11 seconds.
+
+
+## Configuration
+
+`data/default.ini` is a flat key=value file. Notable knobs:
+
+```ini
+# Latency model (nanoseconds)
+strategy_to_exchange_latency_ns = 100000
+exchange_to_strategy_latency_ns = 100000
+ack_latency_ns                  = 50000
+fill_latency_ns                 = 50000
+
+# Passive fill rule (see Limitations)
+fill_on_touch = true
+
+# Risk
+max_position       = 200
+max_order_size     = 100
+max_open_qty       = 500
+max_drawdown_ticks = 1e12
+
+# Strategy
+half_spread_ticks = 2
+min_spread_ticks  = 1
+quote_size        = 10
+inv_skew          = 0.05
+requote_thresh    = 1
+```
+
+## Test coverage
+
+Test coverage includes order book updates, OMS state transitions and PnL attribution, risk gate
+rejections (max position/order/open qty/drawdown, kill switch), simulator fill rules under both
+passive-fill modes, and strategy behaviour (no quotes on crossed or one-sided books, symmetric
+quoting, inventory skew direction, max-position side suppression, and cancel-timestamp
+propagation on both `cancel_all()` routes).
+
+## Limitations and assumptions
+
+This is an educational prototype. Its limits:
+
+1. Top of book only. The feed format is `(bid_px, bid_sz, ask_px, ask_sz)`. Depth, queue position,
+   and hidden liquidity are not modelled. The `OrderBook` class supports `apply_level()` for L2
+   updates, so plugging in a real L2 feed is mechanical, but the simulator uses only the top of
+   book.
+2. No trade prints in the C++ engine. A real exchange feed includes prints showing incoming
+   aggressors. The C++ simulator infers fills from quote movement. `tools/databento_feed.py
+   --trades-out` writes the prints, and the second engine uses them.
+3. Passive fill model. Two settings. `fill_on_touch = true` (default): a resting buy at p fills
+   when `best_ask ≤ p`, realistic for an order improving the visible book and optimistic for an
+   order at the touch. `fill_on_touch = false`: strict trade-through (`best_ask < p`),
+   conservative. On a top-of-book feed without prints, both rules under-fill a market maker that
+   quotes inside the visible market, because the strategy will typically cancel and requote as
+   the mid moves before the market catches up to the old quote. This is why so few quotes fill on
+   the ES run (77 from 556,508 orders): the only way the simulated market maker gets filled is
+   when the market trades to or through an old quote it hasn't yet cancelled, which is adverse
+   selection by definition.
+4. Latency is fixed. Real latency has jitter, queueing, and outliers. The model here adds a
+   constant offset on each leg.
+5. Single-threaded, single-symbol. The OMS, risk and book are already keyed by `SymbolId`, so
+   multi-symbol is a small change; the strategy and runner assume one.
+6. No fees, no rebates, no borrow or funding. PnL is purely price difference on filled quantity.
+   A fee model would go in `OMS::on_fill`.
+7. No queue-position model in the C++ engine. A real market maker's edge depends heavily on how
+   far back in the queue it is at each price level. The C++ simulator assumes infinite liquidity
+   at the limit price (full fill on touch, no partials). The second engine replays the same
+   strategy with queue position tracked from trade prints and partial fills.
+8. This is not a low-latency system. The hot path uses `std::map`, `std::unordered_map`, and
+   `std::variant`, which is fine for a backtest but not for a real trading loop. The data
+   structures would need replacing for production.
+9. One instrument, 10 contracts a quote, no fees.
+
+## Future work
+
+Roughly in order of value for effort:
+
+1. Queue-aware fills in C++. Port the two queue rules from `ocaml/lib/exchange.ml` into
+   `ExchangeSimulator`, fed by `TradeEvent`s.
+2. Multiple strategies and symbols. The driver already keys everything by `SymbolId`; mostly a
+   matter of registering N strategies.
+3. Latency jitter. Replace constant latency with a `std::function<Timestamp()>` distribution.
+4. Linear-time risk checks. `RiskManager::check_new_order` scans every order the OMS has ever
+   seen, which makes a full session quadratic; the second engine's OMS keeps live orders in their
+   own table and runs about a hundred times faster on the same feed.
+5. Real feed plug-in. Replace `CsvFeedReader` with a Databento or LOBSTER reader; the rest of the
+   pipeline doesn't change.
+6. Better data structures on the hot path. Replace `std::map` with tick-indexed arrays; replace
+   `std::variant` dispatch with a function table if profiling shows it matters.
+7. More strategies. Stoikov-style optimal market making, simple stat-arb, momentum execution.
+
+## Repository layout
+
+```
+.
+├── .gitignore
+├── CMakeLists.txt
+├── LICENSE
+├── README.md
+├── analytics/
+│   └── markouts.py                 # fill markouts
+├── apps/
+│   └── run_backtest.cpp            # CLI entry point
+├── backtest/
+│   ├── BacktestDriver.cpp          # event loop, PnL series, blotter
+│   └── BacktestDriver.hpp
+├── core/
+│   ├── Config.hpp                  # flat key=value .ini reader
+│   ├── EventBus.hpp                # timestamp-ordered priority queue
+│   ├── Events.cpp
+│   ├── Events.hpp                  # std::variant event set
+│   ├── Logger.hpp
+│   └── Types.hpp                   # tick-int prices, ids, timestamps
+├── data/
+│   ├── default.ini                 # baseline config
+│   ├── aggressive.ini              # quoting variants: wider, tighter, more or less patient
+│   ├── patient.ini
+│   ├── short_patient.ini
+│   ├── v_patient.ini
+│   ├── tight.ini
+│   ├── wide.ini
+│   ├── debug.ini                   # trace-level logging
+│   └── es.ini                      # CME ES (0.25 tick)
+├── docs/
+│   ├── architecture.md             # extended design notes
+│   └── pnl_es.png                  # PnL chart from the ES run
+├── execution/
+│   ├── OMS.cpp                     # order state machine, position, PnL
+│   └── OMS.hpp
+├── market_data/
+│   ├── CsvFeedReader.cpp           # CSV reader, symbol interning
+│   └── CsvFeedReader.hpp
+├── notebooks/
+│   └── site_figures.ipynb          # charts for the project page
+├── ocaml/                          # second engine: matching engine, queue-aware replay
+├── orderbook/
+│   ├── OrderBook.cpp               # top of book + depth
+│   └── OrderBook.hpp
+├── results/                        # 21-session and quoting-rule tables (csv), quoting/PREREG.md
+├── risk/
+│   ├── RiskManager.cpp             # pre-trade gate, kill switch
+│   └── RiskManager.hpp
+├── simulator/
+│   ├── ExchangeSimulator.cpp       # ack latency, fill rules
+│   └── ExchangeSimulator.hpp
+├── strategy/
+│   ├── MarketMaker.cpp             # inventory-aware market maker
+│   ├── MarketMaker.hpp
+│   └── Strategy.hpp                # base interface
+├── tests/
+│   ├── test_main.cpp               # Catch2 main
+│   ├── test_oms.cpp
+│   ├── test_orderbook.cpp
+│   ├── test_risk.cpp
+│   ├── test_simulator.cpp
+│   └── test_strategy.cpp
+├── third_party/
+│   └── catch.hpp                   # vendored single-header Catch2 v2.13.10
+└── tools/
+    ├── databento_feed.py           # Databento ES pull -> data/es_feed.csv (+ trade prints)
+    ├── multiday.py                 # the four fill rules over a range of sessions
+    ├── plot_pnl.py                 # pnl.csv -> chart
+    └── quoting_study.py            # grid and test of the microprice quoting rule
+```
