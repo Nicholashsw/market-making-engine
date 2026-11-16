@@ -120,6 +120,12 @@ US$12.50 per contract.
 Optional outputs (configured in the `.ini`): a PnL/inventory time series
 (`pnl.csv`) and a trade blotter (`trades.csv`).
 
+`fill_rule = touch | through | queue-behind | queue-proportional` in the `.ini`
+selects the passive fill rule; without it `fill_on_touch` decides between touch
+and through. The two queue rules also need the trade prints
+(`ts_ns,symbol,side,px,sz`) as a third argument:
+`./build/run_backtest data/es.ini data/es_feed.csv data/es_trades.csv`.
+
 ## Sample output
 
 ESZ6 (the front month) on Friday 16 October 2026, regular hours. The pull

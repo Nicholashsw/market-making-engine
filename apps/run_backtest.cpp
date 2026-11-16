@@ -1,7 +1,10 @@
 // Entry point for running a backtest from the command line.
 //
 // Usage:
-//   run_backtest <config.ini> <feed.csv>
+//   run_backtest <config.ini> <feed.csv> [trades.csv]
+//
+// trades.csv (ts_ns,symbol,side,px,sz) is needed only when the config sets
+// fill_rule = queue-behind or queue-proportional.
 //
 // Prints a human-readable summary to stdout. Optionally writes PnL and trade
 // CSVs if paths are configured in the .ini.
@@ -44,7 +47,7 @@ LogLevel parse_level(const std::string& s) {
 
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::cerr << "usage: run_backtest <config.ini> <feed.csv>\n";
+        std::cerr << "usage: run_backtest <config.ini> <feed.csv> [trades.csv]\n";
         return 2;
     }
     const std::string cfg_path  = argv[1];
@@ -61,6 +64,8 @@ int main(int argc, char** argv) {
         return 1;
     }
     SymbolId sym = events.front().sym;
+    std::vector<TradeEvent> trades;
+    if (argc > 3) trades = CsvFeedReader::read_trades(argv[3], symbols);
     std::cout << "# loaded " << events.size() << " md events for symbol "
               << symbols.name(sym) << "\n";
 
@@ -80,6 +85,21 @@ int main(int argc, char** argv) {
     sim_cfg.ack_latency_ns  = cfg.get_int("ack_latency_ns", 50'000);
     sim_cfg.fill_latency_ns = cfg.get_int("fill_latency_ns", 50'000);
     sim_cfg.fill_on_touch   = cfg.get_bool("fill_on_touch", true);
+    if (cfg.has("fill_rule")) {
+        const std::string rule = cfg.get_str("fill_rule");
+        if (rule == "touch")                    sim_cfg.fill_on_touch = true;
+        else if (rule == "through")             sim_cfg.fill_on_touch = false;
+        else if (rule == "queue-behind")        sim_cfg.queue = QueueRule::Behind;
+        else if (rule == "queue-proportional")  sim_cfg.queue = QueueRule::Proportional;
+        else {
+            std::cerr << "unknown fill_rule: " << rule << "\n";
+            return 2;
+        }
+    }
+    if (sim_cfg.queue != QueueRule::None && argc < 4) {
+        std::cerr << "the queue fill rules need a trades csv\n";
+        return 2;
+    }
 
     // --- Risk limits ------------------------------------------------------
     RiskLimits lim{};
@@ -121,7 +141,7 @@ int main(int argc, char** argv) {
     });
 
     // --- Run --------------------------------------------------------------
-    auto result = driver.run(events);
+    auto result = driver.run(events, trades);
 
     // --- Summary ----------------------------------------------------------
     double ts = bt.tick_size;

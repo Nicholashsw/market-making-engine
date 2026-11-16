@@ -1,7 +1,18 @@
 #include "ExchangeSimulator.hpp"
 #include "../core/Logger.hpp"
+#include <algorithm>
+#include <limits>
 
 namespace lmm {
+
+namespace {
+
+// x is a better price than y for an order on `side`.
+bool better(Side side, Price x, Price y) {
+    return side == Side::Buy ? x > y : x < y;
+}
+
+} // namespace
 
 void ExchangeSimulator::on_new_order(const NewOrderEvent& e) {
     // Always schedule an ack (accepted). The risk gate has already approved.
@@ -23,6 +34,24 @@ void ExchangeSimulator::on_new_order(const NewOrderEvent& e) {
             emit_fill(r, book.best_bid(), r.leaves,
                       e.ts + cfg_.fill_latency_ns, true);
             return;
+        }
+    }
+
+    if (cfg_.queue != QueueRule::None) {
+        r.ahead = 0;
+        if (it != books_.end()) {
+            const auto& book = it->second;
+            bool buy = e.side == Side::Buy;
+            if (buy ? book.has_bid() : book.has_ask()) {
+                Price bpx = buy ? book.best_bid() : book.best_ask();
+                Qty   bsz = buy ? book.best_bid_size() : book.best_ask_size();
+                if (bpx == e.px) {
+                    r.ahead = bsz;
+                    r.level_size = bsz;
+                } else if (better(e.side, bpx, e.px)) {
+                    r.ahead.reset();
+                }
+            }
         }
     }
 
@@ -53,8 +82,86 @@ void ExchangeSimulator::on_market_data(const TopOfBookEvent& md) {
         auto it = resting_.find(id);
         if (it == resting_.end()) continue;
         auto& r = it->second;
-        maybe_fill_against_book(r, md.ts);
+        if (cfg_.queue == QueueRule::None) maybe_fill_against_book(r, md.ts);
+        else queue_rule(r, md.ts);
     }
+}
+
+void ExchangeSimulator::on_trade(const TradeEvent& tr) {
+    if (cfg_.queue == QueueRule::None) return;
+
+    std::vector<OrderId> ids;
+    for (auto& [id, r] : resting_) {
+        if (r.ev.sym == tr.sym) ids.push_back(id);
+    }
+    // The resting side is the one the aggressor traded against.
+    Side passive = tr.aggressor == Side::Buy ? Side::Sell : Side::Buy;
+    for (OrderId id : ids) {
+        auto it = resting_.find(id);
+        if (it == resting_.end()) continue;
+        auto& r = it->second;
+        if (r.ev.side != passive) continue;
+        if (better(r.ev.side, r.ev.px, tr.px)) {
+            fill(r, r.leaves, tr.ts);
+        } else if (r.ev.px == tr.px) {
+            Qty a = r.ahead ? *r.ahead : std::numeric_limits<Qty>::max() / 2;
+            r.ahead = std::max<Qty>(0, a - tr.sz);
+            r.traded += tr.sz;
+            if (tr.sz > a) fill(r, tr.sz - a, tr.ts);
+        }
+    }
+}
+
+void ExchangeSimulator::queue_rule(Resting& r, Timestamp ts) {
+    auto& book = books_[r.ev.sym];
+    bool buy = r.ev.side == Side::Buy;
+    Price px = r.ev.px;
+
+    // Opposite best: through our price, or at it with nothing ahead.
+    if (buy ? book.has_ask() : book.has_bid()) {
+        Price opx = buy ? book.best_ask() : book.best_bid();
+        if (better(r.ev.side, px, opx) ||
+            (opx == px && r.ahead && *r.ahead == 0)) {
+            fill(r, r.leaves, ts);
+            return;
+        }
+    }
+
+    if (buy ? book.has_bid() : book.has_ask()) {
+        Price bpx = buy ? book.best_bid() : book.best_ask();
+        Qty   bsz = buy ? book.best_bid_size() : book.best_ask_size();
+        if (bpx == px) {
+            Qty ahead = bsz;
+            if (r.ahead) {
+                ahead = *r.ahead;
+                if (cfg_.queue == QueueRule::Proportional && r.level_size) {
+                    // Cancels are spread evenly over the queue we were in.
+                    Qty queue = *r.level_size - r.traded;
+                    Qty cancelled = queue - bsz;
+                    if (cancelled > 0 && queue > 0)
+                        ahead -= cancelled * ahead / queue;
+                }
+            }
+            r.ahead = std::max<Qty>(0, std::min(ahead, bsz));
+            r.level_size = bsz;
+            r.traded = 0;
+            return;
+        }
+        if (better(r.ev.side, px, bpx)) r.ahead = 0;
+    } else {
+        r.ahead = 0;
+    }
+    r.level_size.reset();
+    r.traded = 0;
+}
+
+void ExchangeSimulator::fill(Resting& r, Qty qty, Timestamp ts) {
+    qty = std::min(qty, r.leaves);
+    if (qty <= 0) return;
+    r.leaves -= qty;
+    bool is_final = r.leaves == 0;
+    emit_fill(r, r.ev.px, qty, ts + cfg_.fill_latency_ns, is_final);
+    if (is_final) resting_.erase(r.ev.id);
 }
 
 void ExchangeSimulator::maybe_fill_against_book(Resting& r, Timestamp ts) {

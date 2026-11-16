@@ -16,9 +16,30 @@
 //      fills only when the market trades through its price.
 //   3. Queue priority is not modelled. On a touch the order is treated as
 //      first in the queue, which is optimistic for a market maker.
-//   4. Fills are for the full remaining qty. There are no partial fills.
+//   4. Fills are for the full remaining qty. There are no partial fills,
+//      except under the queue rules below.
 //   5. Marketable orders (crossing the book at submit time) are filled
 //      immediately at the resting price of the opposite side.
+//
+// Queue rules (SimulatorConfig::queue). Instead of rule 2 and 3, each resting
+// order tracks how much displayed size is ahead of it and trade prints are
+// used as well as the top of book:
+//   - An order joining the best price queues behind the size displayed there.
+//     An order priced inside the spread is alone at its price. An order behind
+//     the best has no known position until its price becomes the best, when
+//     it is placed behind everything displayed.
+//   - A print at the order's price consumes the queue ahead first; only the
+//     part of the print that reaches the order fills it, so fills can be
+//     partial.
+//   - A print or an opposite best strictly through the order's price fills it
+//     outright, and an opposite best at its price fills it once nothing is
+//     ahead.
+//   - When the displayed size at the order's price falls by more than was
+//     printed there, the difference was cancelled. QueueBehind assumes it all
+//     came from behind the order. QueueProportional spreads it evenly over
+//     the queue, so the share ahead of the order falls in proportion.
+//   - If the order's price is no longer on the book on its side, everything
+//     ahead of it has gone and it is first.
 //
 // These are simplifications. A serious simulator would model queue
 // position, hidden liquidity, exchange fees, latency jitter, cancel-reject
@@ -28,11 +49,15 @@
 #include "../core/Events.hpp"
 #include "../core/EventBus.hpp"
 #include "../orderbook/OrderBook.hpp"
+#include <map>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include <functional>
 
 namespace lmm {
+
+enum class QueueRule { None, Behind, Proportional };
 
 struct SimulatorConfig {
     Timestamp ack_latency_ns   = 50'000;   // 50 microseconds
@@ -48,6 +73,8 @@ struct SimulatorConfig {
     //                     resting orders only fill when the market clearly
     //                     prints through them.
     bool      fill_on_touch    = true;
+    // Anything but None replaces fill_on_touch with a queue-position rule.
+    QueueRule queue            = QueueRule::None;
 };
 
 class ExchangeSimulator {
@@ -67,21 +94,29 @@ public:
     // fills any resting orders that are now through the market.
     void on_market_data(const TopOfBookEvent& md);
 
+    // Called on every trade print. Only the queue rules use it.
+    void on_trade(const TradeEvent& tr);
+
     std::size_t live_orders() const { return resting_.size(); }
 
 private:
     struct Resting {
         NewOrderEvent ev;
         Qty leaves;
+        std::optional<Qty> ahead{};      // empty: behind the best, position unknown
+        std::optional<Qty> level_size{}; // displayed size at our price at the last quote
+        Qty traded = 0;                 // printed at our price since that quote
     };
 
     void maybe_fill_against_book(Resting& r, Timestamp ts);
+    void queue_rule(Resting& r, Timestamp ts);
+    void fill(Resting& r, Qty qty, Timestamp ts);
     void emit_fill(const Resting& r, Price px, Qty qty, Timestamp ts, bool is_final);
 
     SimulatorConfig cfg_;
     EmitFn emit_;
     std::unordered_map<SymbolId, OrderBook> books_;
-    std::unordered_map<OrderId, Resting>    resting_;
+    std::map<OrderId, Resting>              resting_;   // ordered by id
 };
 
 } // namespace lmm

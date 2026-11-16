@@ -101,6 +101,20 @@ keeping them separate is the right boundary. A future change — for
 example, to model that the strategy sees data with extra wire latency
 relative to the simulator's own state — slots in cleanly.
 
+## Queue fill rules
+
+With `fill_rule = queue-behind` or `queue-proportional` the simulator also
+reads trade prints (`run_backtest`'s optional third argument). The driver
+queues the prints before the quotes, so a print with the same timestamp as a
+quote is handled first. Each resting order keeps `ahead` (displayed size in
+front of it), `level_size` (displayed size at its price at the last quote) and
+`traded` (printed at its price since then). A print at the order's price
+reduces `ahead` and fills only what is left over, so fills can be partial. A
+shrink in the displayed size that prints do not explain is a cancel: the
+behind rule assumes it came from behind the order, the proportional rule
+removes the order's share of it from `ahead`. `touch` and `through` keep the
+`fill_on_touch` behaviour and ignore prints.
+
 ## Why no threading
 
 For a single-machine backtest, threading buys nothing and costs
