@@ -85,6 +85,9 @@ def main():
     ap.add_argument("--symbol", default="ESZ6")
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--max-cost", type=float, default=30.0)
+    ap.add_argument("--tick-usd", type=float, default=TICK_USD, help="USD value of one tick per contract")
+    ap.add_argument("--tick-pts", type=float, default=TICK_PTS, help="one tick in index points")
+    ap.add_argument("--ini", default=str(ROOT / "data" / "es.ini"), help="engine config for the replay")
     a = ap.parse_args()
 
     data = Path(a.data_dir).resolve()
@@ -114,16 +117,16 @@ def main():
         if quotes.empty:
             sys.exit(f"{d}: empty feed")
         mid = (quotes["bid_px"] + quotes["ask_px"]) / 2
-        oc_pts = (mid.iloc[-1] - mid.iloc[0]) * TICK_PTS
+        oc_pts = (mid.iloc[-1] - mid.iloc[0]) * a.tick_pts
         for rule in RULES:
             blotter = data / f"fills_{rule}_{d}.csv"
-            out = subprocess.run([str(REPLAY), str(ROOT / "data" / "es.ini"), str(feed(d)),
+            out = subprocess.run([str(REPLAY), a.ini, str(feed(d)),
                                   "--trades", str(prints(d)), "--fill", rule, "--trades-out", str(blotter)],
                                  check=True, capture_output=True, text=True).stdout
             fills = pd.read_csv(blotter)
             summary.append({"day": d, "rule": rule, "fills": len(fills), "contracts": int(fills["qty"].sum()),
-                            "pnl_usd": ticks(out, "total PnL") * TICK_USD,
-                            "max_dd_usd": ticks(out, "max drawdown") * TICK_USD, "es_oc_pts": oc_pts})
+                            "pnl_usd": ticks(out, "total PnL") * a.tick_usd,
+                            "max_dd_usd": ticks(out, "max drawdown") * a.tick_usd, "es_oc_pts": oc_pts})
             m = markouts(quotes, fills)
             m.to_csv(data / f"markouts_{rule}_{d}.csv", index=False)
             marks.append({"day": d, "rule": rule, "fills": len(m),

@@ -35,7 +35,7 @@ from markouts import markouts  # noqa: E402
 from multiday import TICK_PTS, TICK_USD, ols, ticks  # noqa: E402
 
 REPLAY = ROOT / "ocaml" / "_build" / "default" / "bin" / "replay.exe"
-INI = ROOT / "data" / "es.ini"
+INI = ROOT / "data" / "es.ini"   # default for --ini
 OUT = ROOT / "results" / "quoting"
 RULES = ["touch", "through", "queue-proportional", "queue-behind"]
 TRAIN = [d.strftime("%Y-%m-%d") for d in pd.bdate_range("2026-09-18", "2026-10-01")]
@@ -59,23 +59,27 @@ def session(data, day):
     return paths
 
 
-def replay(data, day, rule, micro=None, blotter=None):
+def replay(data, day, rule, ini, tick_usd, micro=None, blotter=None):
     feed, prints = session(data, day)
-    cmd = [str(REPLAY), str(INI), str(feed), "--trades", str(prints), "--fill", rule]
+    cmd = [str(REPLAY), str(ini), str(feed), "--trades", str(prints), "--fill", rule]
     if micro:
         cmd += ["--micro", ",".join(map(str, micro))]
     if blotter:
         cmd += ["--trades-out", str(blotter)]
     out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
-    return ticks(out, "total PnL") * TICK_USD, ticks(out, "max drawdown") * TICK_USD
+    return ticks(out, "total PnL") * tick_usd, ticks(out, "max drawdown") * tick_usd
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", required=True)
     ap.add_argument("--jobs", type=int, default=6)
-    data = Path(ap.parse_args().data_dir).resolve()
-    jobs = ap.parse_args().jobs
+    ap.add_argument("--tick-usd", type=float, default=TICK_USD, help="USD value of one tick per contract")
+    ap.add_argument("--tick-pts", type=float, default=TICK_PTS, help="one tick in index points")
+    ap.add_argument("--ini", default=str(INI), help="engine config for the replay")
+    a = ap.parse_args()
+    data = Path(a.data_dir).resolve()
+    jobs = a.jobs
     if not REPLAY.exists():
         sys.exit(f"{REPLAY} not built: cd ocaml && dune build")
     OUT.mkdir(parents=True, exist_ok=True)
@@ -85,7 +89,7 @@ def main():
     # 1-2. grid on the training sessions, queue-behind
     tasks = [(g, d) for g in GRID for d in TRAIN]
     with ThreadPoolExecutor(jobs) as ex:
-        pnl = list(ex.map(lambda gd: replay(data, gd[1], "queue-behind", micro=gd[0])[0], tasks))
+        pnl = list(ex.map(lambda gd: replay(data, gd[1], "queue-behind", a.ini, a.tick_usd, micro=gd[0])[0], tasks))
     grid = (pd.DataFrame([{"k": g[0], "L": g[1], "theta": g[2], "day": d, "pnl_usd": p}
                           for (g, d), p in zip(tasks, pnl)])
               .groupby(["k", "L", "theta"])["pnl_usd"].agg(mean_daily_pnl_usd="mean", days="size").reset_index())
@@ -102,7 +106,7 @@ def main():
     def one(qrd):
         q, r, d = qrd
         blotter = data / f"fills_{q}_{r}_{d}.csv"
-        p, dd = replay(data, d, r, micro=chosen if q == "micro" else None, blotter=blotter)
+        p, dd = replay(data, d, r, a.ini, a.tick_usd, micro=chosen if q == "micro" else None, blotter=blotter)
         return {"quoting": q, "rule": r, "day": d, "pnl_usd": p, "max_dd_usd": dd}
 
     with ThreadPoolExecutor(jobs) as ex:
@@ -112,7 +116,7 @@ def main():
     for d in TEST:
         quotes = pd.read_csv(data / f"es_feed_{d}.csv")
         mid = (quotes["bid_px"] + quotes["ask_px"]) / 2
-        oc[d] = (mid.iloc[-1] - mid.iloc[0]) * TICK_PTS
+        oc[d] = (mid.iloc[-1] - mid.iloc[0]) * a.tick_pts
         for q, r in itertools.product(("baseline", "micro"), RULES):
             f = pd.read_csv(data / f"fills_{q}_{r}_{d}.csv")
             m = markouts(quotes, f) if len(f) else f
