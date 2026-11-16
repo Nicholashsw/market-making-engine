@@ -166,3 +166,37 @@ TEST_CASE("gross_open_qty sums leaves per symbol", "[oms]") {
 
     (void)b; (void)c;
 }
+
+TEST_CASE("terminal orders leave the live index", "[oms]") {
+    std::vector<Event> sent;
+    OMS oms([&](const Event& e) { sent.push_back(e); });
+
+    // Churn through many filled, cancelled and rejected orders.
+    for (int i = 0; i < 3000; ++i) {
+        OrderId f = oms.submit(i, 0, Side::Buy, 100, 10);
+        oms.on_ack({f, i, true, ""});
+        oms.on_fill({f, i, 100, 10, true});
+
+        OrderId c = oms.submit(i, 0, Side::Sell, 102, 5);
+        oms.on_ack({c, i, true, ""});
+        oms.cancel(i, c);
+        oms.on_cancel_ack({c, i, true});
+
+        OrderId r = oms.submit(i, 0, Side::Buy, 99, 5);
+        oms.on_ack({r, i, false, "test"});
+    }
+    REQUIRE(oms.open_orders(0).empty());
+    REQUIRE(oms.gross_open_qty(0) == 0);
+    REQUIRE(oms.total_orders() == 9000);
+
+    // History is still queryable after retirement.
+    REQUIRE(oms.find(1) != nullptr);
+    REQUIRE(oms.find(1)->status == OrderStatus::Filled);
+
+    // A partial fill stays live with the reduced leaves.
+    OrderId p = oms.submit(0, 0, Side::Buy, 100, 10);
+    oms.on_ack({p, 0, true, ""});
+    oms.on_fill({p, 0, 100, 4, false});
+    REQUIRE(oms.open_orders(0).size() == 1);
+    REQUIRE(oms.gross_open_qty(0) == 6);
+}

@@ -15,6 +15,7 @@
 #include "../core/Types.hpp"
 #include "../core/Events.hpp"
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 #include <functional>
 
@@ -103,9 +104,16 @@ public:
 private:
     void update_position_on_fill(SymbolId sym, Side side, Price px, Qty qty);
 
+    // Drop an order from the live index once it reaches a terminal state.
+    void retire_if_terminal(const OrderRecord& o);
+
     SendFn send_;
     OrderId next_id_ = 1;
-    std::unordered_map<OrderId, OrderRecord> orders_;
+    std::unordered_map<OrderId, OrderRecord> orders_;   // full history, for lookups
+    // Ids of non-terminal orders per symbol. Risk checks run on every
+    // submit, so they must scan only live orders, not the whole history;
+    // scanning orders_ made replay O(n^2) in the number of orders.
+    std::unordered_map<SymbolId, std::unordered_set<OrderId>> live_;
     std::unordered_map<SymbolId, Position>   positions_;
     std::size_t total_fills_ = 0;
 };

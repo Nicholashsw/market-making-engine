@@ -15,6 +15,7 @@ OrderId OMS::submit(Timestamp ts, SymbolId sym, Side side, Price px, Qty qty) {
     r.created_ts = ts;
     r.last_update_ts = ts;
     orders_[r.id] = r;
+    live_[sym].insert(r.id);
 
     NewOrderEvent e{r.id, ts, sym, side, px, qty};
     send_(Event{e});
@@ -54,6 +55,7 @@ void OMS::on_ack(const AckEvent& e) {
         }
     } else {
         o.status = OrderStatus::Rejected;
+        retire_if_terminal(o);
         LMM_LOG(Info, "oms") << "reject id=" << e.id << " reason=" << e.reason;
     }
 }
@@ -75,6 +77,7 @@ void OMS::on_fill(const FillEvent& e) {
     } else {
         o.status = OrderStatus::PartiallyFilled;
     }
+    retire_if_terminal(o);
     LMM_LOG(Debug, "oms") << "fill id=" << e.id << " px=" << e.px
                           << " qty=" << e.qty << " leaves=" << o.leaves();
 }
@@ -88,24 +91,32 @@ void OMS::on_cancel_ack(const CancelAckEvent& e) {
         // Only mark cancelled if still live (i.e. not already filled via a
         // race).
         if (!o.is_terminal()) o.status = OrderStatus::Cancelled;
+        retire_if_terminal(o);
     }
     // If the cancel was rejected (accepted=false), the order stays where
     // it was (likely already filled). No state change needed.
 }
 
+void OMS::retire_if_terminal(const OrderRecord& o) {
+    if (!o.is_terminal()) return;
+    auto it = live_.find(o.sym);
+    if (it != live_.end()) it->second.erase(o.id);
+}
+
 std::vector<const OrderRecord*> OMS::open_orders(SymbolId sym) const {
     std::vector<const OrderRecord*> out;
-    for (auto& [id, o] : orders_) {
-        if (o.sym == sym && !o.is_terminal()) out.push_back(&o);
-    }
+    auto it = live_.find(sym);
+    if (it == live_.end()) return out;
+    out.reserve(it->second.size());
+    for (OrderId id : it->second) out.push_back(&orders_.at(id));
     return out;
 }
 
 Qty OMS::gross_open_qty(SymbolId sym) const {
     Qty q = 0;
-    for (auto& [id, o] : orders_) {
-        if (o.sym == sym && !o.is_terminal()) q += o.leaves();
-    }
+    auto it = live_.find(sym);
+    if (it == live_.end()) return q;
+    for (OrderId id : it->second) q += orders_.at(id).leaves();
     return q;
 }
 
