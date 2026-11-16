@@ -35,6 +35,7 @@ def generate(path: Path, n: int = 5000, seed: int = 42, start_mid: int = 10000,
 
 if __name__ == "__main__":
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "data/sample_feed.csv")
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 5000
     out.parent.mkdir(parents=True, exist_ok=True)
-    generate(out)
+    generate(out, n=n)
     print(f"wrote {out}")
