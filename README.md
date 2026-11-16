@@ -253,7 +253,7 @@ Read these numbers with care:
 ## Tests
 
 ```bash
-./build/unit_tests           # 32 cases, 131 assertions
+./build/unit_tests           # 46 cases, 228 assertions
 (cd build && ctest)          # equivalent through CTest
 ```
 
@@ -262,7 +262,10 @@ attribution, risk gate rejections (max position/order/open qty/drawdown,
 kill switch), simulator fill rules under both passive-fill modes, and
 strategy behaviour (no quotes on crossed/one-sided books, symmetric
 quoting, inventory skew direction, max-position side suppression, and
-cancel-timestamp propagation on both `cancel_all()` routes).
+cancel-timestamp propagation on both `cancel_all()` routes). The event bus
+(timestamp order, insertion order on ties), the config reader, the CSV feed
+reader and the backtest driver (two runs of one feed give identical results,
+and the ending position equals the sum of signed fills) are covered too.
 
 ## Configuration
 
@@ -372,16 +375,12 @@ Roughly in order of value-for-effort:
    everything by `SymbolId`; mostly a matter of registering N strategies.
 3. **Latency jitter.** Replace constant latency with a `std::function<Timestamp()>`
    distribution.
-4. **Linear-time risk checks.** `RiskManager::check_new_order` scans every
-   order the OMS has ever seen, which makes a full session quadratic; the
-   OCaml OMS keeps live orders in their own table and runs about a hundred
-   times faster on the same feed.
-5. **Real feed plug-in.** Replace `CsvFeedReader` with a Databento or LOBSTER
+4. **Real feed plug-in.** Replace `CsvFeedReader` with a Databento or LOBSTER
    reader; the rest of the pipeline doesn't change.
-6. **Better data structures on the hot path.** Replace `std::map` with
+5. **Better data structures on the hot path.** Replace `std::map` with
    tick-indexed arrays; replace `std::variant` dispatch with a function
    table if profiling shows it matters.
-7. **More strategies.** Stoikov-style optimal market making, simple
+6. **More strategies.** Stoikov-style optimal market making, simple
    stat-arb, momentum execution.
 
 ## Repository layout
@@ -449,6 +448,11 @@ Roughly in order of value-for-effort:
 │   └── Strategy.hpp                # base interface
 ├── tests/
 │   ├── test_main.cpp               # Catch2 main
+│   ├── temp_file.hpp               # temporary file helper for the tests
+│   ├── test_backtest.cpp
+│   ├── test_config.cpp
+│   ├── test_event_bus.cpp
+│   ├── test_feed_reader.cpp
 │   ├── test_oms.cpp
 │   ├── test_orderbook.cpp
 │   ├── test_risk.cpp
@@ -457,7 +461,11 @@ Roughly in order of value-for-effort:
 ├── third_party/
 │   └── catch.hpp                   # vendored single-header Catch2 v2.13.10
 └── tools/
+    ├── bench_replay.sh             # replay timing on seeded feeds of increasing size
     ├── databento_feed.py           # Databento ES pull -> data/es_feed.csv (+ trade prints)
+    ├── generate_feed.py            # seeded random-walk feed
+    ├── generate_oscillating_feed.py  # seeded sine-wave feed
+    ├── generate_stable_feed.py     # seeded feed with a stable mid and wide spread
     ├── multiday.py                 # the four fill rules over a range of sessions
     ├── plot_pnl.py                 # pnl.csv -> chart
     └── quoting_study.py            # grid and test of the microprice quoting rule
