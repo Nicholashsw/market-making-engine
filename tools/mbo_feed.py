@@ -9,8 +9,8 @@ a job with a file missing from its manifest is skipped. For every UTC weekday an
 the contract is the outright with the most traded contracts on the previous weekday in the
 job (the same day for the job's first weekday). The book is rebuilt from the start of the
 day; rows inside the window are written to
-~/datasets/databento/cme_fx_futures/mm_feeds/<date>_<product>_<window>_{quotes,trades}.csv.gz
-in the engine's formats (prices in ticks, ts_recv timestamps), and feed_checks.csv is updated.
+~/datasets/databento/cme_fx_futures/mm_feeds/databento_cme_<product>_{tob,trades}_<window>_<YYYYMMDD>.csv.gz
+in the engine's formats (prices in ticks, ts_recv timestamps), and databento_cme_6e6j_feed_checks_d_20240101_20240816.csv is updated.
 """
 import csv
 import glob
@@ -56,9 +56,9 @@ class Window:
         t0 = int(datetime(day.year, day.month, day.day, tzinfo=timezone.utc).timestamp()) * 10**9
         self.name, self.start, self.end, self.last = name, t0 + h0 * HOUR, t0 + h1 * HOUR, None
         self.prod, self.sym = prod, sym
-        stem = f"{OUT}/{day}_{prod}_{name}"
-        self.qf = gzip.open(stem + "_quotes.csv.gz", "wt", newline="")
-        self.tf = gzip.open(stem + "_trades.csv.gz", "wt", newline="")
+        stem = f"{OUT}/databento_cme_{prod.lower()}_%s_{name}_{day:%Y%m%d}.csv.gz"
+        self.qf = gzip.open(stem % "tob", "wt", newline="")
+        self.tf = gzip.open(stem % "trades", "wt", newline="")
         self.qf.write("ts_ns,symbol,bid_px,bid_sz,ask_px,ask_sz\n")
         self.tf.write("ts_ns,symbol,side,px,sz\n")
         self.rows = self.crossed = self.missing = self.trades = self.at_touch = 0
@@ -192,7 +192,7 @@ def run_job(job):
 
 def main():
     os.makedirs(OUT, exist_ok=True)
-    path = f"{OUT}/feed_checks.csv"
+    path = f"{OUT}/databento_cme_6e6j_feed_checks_d_20240101_20240816.csv"
     cols = ["date", "product", "window", "contract", "rows", "first_ts", "last_ts", "trades",
             "trade_at_touch", "crossed_skipped", "missing_side_skipped"]
     old = {}

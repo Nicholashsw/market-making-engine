@@ -4,7 +4,7 @@ Label each 6E and 6J day: thin, event, realised volatility, stressed.
 
 Usage: python3 tools/fx_day_labels.py   (run from the repo root, after tools/mbo_feed.py)
 
-Reads the main-window quotes files and feed_checks.csv from
+Reads the main-window tob files and the feed_checks file from
 ~/datasets/databento/cme_fx_futures/mm_feeds/ and writes results/fx_mm/labels.csv and
 results/fx_mm/thresholds.csv.
 
@@ -32,7 +32,7 @@ H = 3600 * 10**9
 
 def realised_vol(day, prod):
     ts, mid = [], []
-    with gzip.open(f"{FEEDS}/{day}_{prod}_main_quotes.csv.gz", "rt") as f:
+    with gzip.open(f"{FEEDS}/databento_cme_{prod.lower()}_tob_main_{day.replace('-', '')}.csv.gz", "rt") as f:
         next(f)
         for line in f:
             t, _, bp, _, ap, _ = line.split(",")
@@ -45,7 +45,7 @@ def realised_vol(day, prod):
 
 
 def main():
-    rows = [r for r in csv.DictReader(open(f"{FEEDS}/feed_checks.csv")) if r["window"] == "main"]
+    rows = [r for r in csv.DictReader(open(f"{FEEDS}/databento_cme_6e6j_feed_checks_d_20240101_20240816.csv")) if r["window"] == "main"]
     day = {(r["date"], r["product"]): dict(date=r["date"], product=r["product"], contract=r["contract"],
                                            trades=int(r["trades"]), rv=realised_vol(r["date"], r["product"]) if int(r["rows"]) else float("nan"))
            for r in rows}
