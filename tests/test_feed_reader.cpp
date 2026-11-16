@@ -82,3 +82,26 @@ TEST_CASE("feed reader throws on missing file, empty file and bad rows",
     REQUIRE_THROWS_AS(CsvFeedReader::read(bad.path, symbols),
                       std::runtime_error);
 }
+
+TEST_CASE("feed reader reads trade prints", "[feed]") {
+    TempFile f("ts_ns,symbol,side,px,sz\n"
+               "2000,TEST,S,10000,7\n"
+               "1000,TEST,B,10002,3\n");
+    SymbolTable symbols;
+    auto tr = CsvFeedReader::read_trades(f.path, symbols);
+
+    REQUIRE(tr.size() == 2);
+    REQUIRE(tr[0].ts == 1000);
+    REQUIRE(tr[0].aggressor == Side::Buy);
+    REQUIRE(tr[0].px == 10002);
+    REQUIRE(tr[0].sz == 3);
+    REQUIRE(tr[1].aggressor == Side::Sell);
+}
+
+TEST_CASE("feed reader rejects a trade row with an unknown side", "[feed]") {
+    TempFile f("ts_ns,symbol,side,px,sz\n"
+               "1000,TEST,X,10002,3\n");
+    SymbolTable symbols;
+    REQUIRE_THROWS_AS(CsvFeedReader::read_trades(f.path, symbols),
+                      std::runtime_error);
+}
