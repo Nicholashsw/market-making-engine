@@ -24,6 +24,14 @@ void BacktestDriver::accept_oms_event(const Event& e) {
             Timestamp arrival = ev.ts + cfg_.strategy_to_exchange_latency_ns;
             auto e2 = ev; e2.ts = arrival;
             bus_.push(arrival, Event{e2});
+        } else if constexpr (std::is_same_v<T, TopOfBookEvent> ||
+                             std::is_same_v<T, TradeEvent> ||
+                             std::is_same_v<T, AckEvent> ||
+                             std::is_same_v<T, FillEvent> ||
+                             std::is_same_v<T, CancelAckEvent>) {
+            // Not emitted by the OMS; ignored.
+        } else {
+            static_assert(always_false<T>, "unhandled event type");
         }
     }, e);
 }
@@ -130,6 +138,9 @@ void BacktestDriver::dispatch(Timestamp ts, const Event& e) {
             // Not used in the basic backtest, but dispatched for
             // completeness so future strategies can consume prints.
             (void)ev;
+
+        } else {
+            static_assert(always_false<T>, "unhandled event type");
         }
     }, e);
 }

@@ -39,11 +39,10 @@ Three reasons:
 
 1. **Closed set.** The event types are known at compile time. New event
    types are rare, and each addition deserves a review of every site that
-   handles events. `std::visit` makes those sites easy to find. The compiler
-   does not enforce it, though: the dispatch is an `if constexpr` chain with
-   no final `else`, so a new variant member that no branch handles is ignored
-   silently. `TradeEvent` is the example: it is in the variant, nothing
-   produces it, and the driver does nothing with it.
+   handles events. `std::visit` makes those sites easy to find. The dispatch is
+   an `if constexpr` chain that ends in a `static_assert`, so a new variant
+   member that no branch handles is a compile error. `TradeEvent` is the example: it is in the
+   variant, nothing produces it, and the driver does nothing with it.
 
 2. **No allocation per event.** A `unique_ptr<Event>` hierarchy would
    heap-allocate every event; a variant of small structs is stored by value.
