@@ -59,7 +59,7 @@ better cache locality and explicit handling at every call site.
 | `strategy/`   | Base interface + inventory-aware market maker                    |
 | `backtest/`   | Driver, PnL/inventory time series, trade blotter                 |
 | `apps/`       | `run_backtest` CLI                                               |
-| `tests/`      | Catch2 unit tests across all modules                             |
+| `tests/`      | Catch2 unit tests for the order book, OMS, risk, simulator and strategy |
 
 ## Why this exists
 
@@ -99,7 +99,7 @@ not in the repo; pull it yourself with your own API key (one day costs about
 US$1.20):
 
 ```bash
-pip install databento
+pip install databento numpy pandas matplotlib
 export DATABENTO_API_KEY=...
 python3 tools/databento_feed.py --date 2026-10-16 --symbol ESZ6
 ./build/run_backtest data/es.ini data/es_feed.csv
@@ -124,7 +124,9 @@ Optional outputs (configured in the `.ini`): a PnL/inventory time series
 
 ESZ6 (the front month) on Friday 16 October 2026, regular hours. The pull
 cost US$1.19 and gave 8,907,105 `mbp-1` records, of which 8,406,677 change
-the top of book, and 500,392 trade prints. With `data/es.ini`:
+the top of book, and 500,392 trade prints. These counts, the order count and the run times
+below were read off the console at the time. The feed files were not kept, so this section
+cannot be regenerated without pulling the data again. With `data/es.ini`:
 
 ```
 # loaded 8406677 md events for symbol ESZ6
@@ -168,9 +170,11 @@ than the touch rule.
 ### Twenty-one sessions
 
 The same config and the four rules on every regular session from 18 September to 16
-October 2026 (21 sessions: Columbus Day traded normally), each day starting flat. The
-pulls cost US$15.69 in all. `tools/multiday.py` reproduces this; the per-day figures are
-in `results/multiday_summary.csv`, with ES's open-to-close change in points.
+October 2026 (21 sessions: Columbus Day traded normally), each day starting flat.
+Databento's estimate for the 21 pulls was US$15.69. `tools/multiday.py` reproduces this from
+the feeds. It runs the four rules through the OCaml replay, because the C++ engine implements
+only touch and through. The per-day figures are in `results/multiday_summary.csv`, with ES's
+open-to-close change in points.
 
 | Fill rule | Mean daily PnL | Median | Days positive | t (mean) | Per point of ES move (t) | Flat-day PnL (t) | R² |
 |---|---|---|---|---|---|---|---|
@@ -181,11 +185,15 @@ in `results/multiday_summary.csv`, with ES's open-to-close change in points.
 
 The last three columns are the OLS of daily PnL on ES's open-to-close change: the slope
 is US$ per index point, the intercept the PnL on a flat day. Every rule loses money on
-average, and none significantly. Most of the day-to-day swing is direction: the strategy
-sells into rallies and buys into selloffs, so under the touch rule a 10-point rise costs
-about US$5,000 and the move explains 58% of the variance. 16 October, the single day
-above, was the sample's largest fall (ES -99.75), so its gain was the luckiest case, not
-a typical one.
+average, and none significantly. Most of the day-to-day swing is direction, and the cause is
+a rounding bias in the strategy. `OrderBook::mid()` divides in whole ticks, so with ES's
+one-tick spread the mid rounds down onto the best bid. With no position the offer then rests
+one tick behind the best offer and the bid two ticks behind the best bid, and the two sides
+balance only once the strategy is short one quote (10 contracts). A standing short of 10
+contracts earns -US$500 per index point, which is the touch-rule slope (-US$499); the move
+explains 58% of the variance. 16 October, the single day above, was the sample's largest
+fall (ES -99.75), so its gain was the luckiest case, not a typical one. The OCaml replay
+copies the same rounding, so every table here carries it.
 
 ### A better quoting rule
 
@@ -193,8 +201,9 @@ a typical one.
 or `quoting = micro` in an ini): fair value is the microprice, quotes join the touch and
 move only when fair value has moved a tick, both quotes step k ticks away from the side
 that adds exposure per 10 contracts held with a hard limit of L contracts, and the side
-the book leans against is pulled when imbalance passes θ. The test was pre-registered
-in `results/quoting/PREREG.md`: 27 combinations of k, L and θ tuned on the first 10
+the book leans against is pulled when imbalance passes θ. The test plan was written in
+`results/quoting/PREREG.md` before the rule was first run (the public history holds the plan
+and the results in one commit, so it cannot show that order): 27 combinations of k, L and θ tuned on the first 10
 sessions (18 September to 1 October) by mean daily PnL under queue-behind, then run once
 on the last 11 (2 to 16 October). `tools/quoting_study.py` reproduces it from the cached
 feeds.
@@ -217,8 +226,8 @@ Markouts are mean ticks per fill. The new rule is much worse. Joining the touch 
 contracts trades about 26,000 contracts a day under queue-behind against about 900 for
 the baseline, and its fills lose about 0.2 ticks within a second and keep it: when an
 order at the touch fills from the queue, the price is usually about to move through it.
-That loss times the volume is the whole result (about -US$69,000 a day implied, against
--US$70,900 measured). The baseline quotes behind the touch, fills rarely, and its fills
+That loss times the volume is the whole result (about -US$69,000 a day implied by the
+5-minute markout and -US$64,000 by the 1-second one, against -US$70,900 measured). The baseline quotes behind the touch, fills rarely, and its fills
 keep their edge at 1 minute and 5 minutes. With 47 tests counted the Bonferroni bar is
 |t| > 4.55; the new rule's losses against the baseline clear it under the two
 queue rules (t of the daily difference -4.77 and -4.87), so the result is not noise.
@@ -235,17 +244,17 @@ Read these numbers with care:
 - **Most of the touch gain is direction, not spread.** ES fell about 100
   points that day and the strategy was net short for most of it (see the
   position panel). On a day that rallied the same way, the result would
-  likely flip.
+  likely flip. The short position comes from the mid rounding described above.
 - **It requotes far too often.** 556,508 orders for 77 fills, because it
   requotes on nearly every top-of-book change. A real exchange's messaging
   limits would not allow that.
-- One contract, no fees.
+- One instrument, 10 contracts a quote, no fees.
 
 ## Tests
 
 ```bash
 ./build/unit_tests           # 32 cases, 131 assertions
-ctest --test-dir build       # equivalent through CTest
+(cd build && ctest)          # equivalent through CTest
 ```
 
 Coverage includes order book updates, OMS state transitions and PnL
@@ -287,7 +296,7 @@ requote_thresh    = 1
 
 `ocaml/` is a second implementation of the backtest. With the C++ fill rules it
 reproduces `run_backtest`'s fill blotter byte for byte (`ocaml/crosscheck.sh`: every
-config in `data/`, three feeds each), and it adds two fill rules that track queue
+config in `data/` except `debug.ini`, three feeds each), and it adds two fill rules that track queue
 position from the exchange's trade prints, so a resting order fills only once the
 volume ahead of it has traded. It also contains a price-time matching engine tested
 against a naive reference book with QCheck. See [ocaml/README.md](ocaml/README.md).
@@ -400,7 +409,7 @@ Roughly in order of value-for-effort:
 │   └── Types.hpp                   # tick-int prices, ids, timestamps
 ├── data/
 │   ├── default.ini                 # baseline config
-│   ├── aggressive.ini              # tighter quoting variants
+│   ├── aggressive.ini              # quoting variants: wider, tighter, more or less patient
 │   ├── patient.ini
 │   ├── short_patient.ini
 │   ├── v_patient.ini
@@ -417,6 +426,8 @@ Roughly in order of value-for-effort:
 ├── market_data/
 │   ├── CsvFeedReader.cpp           # CSV reader, symbol interning
 │   └── CsvFeedReader.hpp
+├── notebooks/
+│   └── site_figures.ipynb          # charts for the project page
 ├── ocaml/                          # lobsim: matching engine, queue-aware replay (see its README)
 │   ├── lib/                        # engine, OMS, risk, exchange fill rules, market maker, driver
 │   ├── bin/                        # lobsim-replay, lobsim-bench, lobsim-gen-feed
@@ -425,6 +436,7 @@ Roughly in order of value-for-effort:
 ├── orderbook/
 │   ├── OrderBook.cpp               # top of book + depth
 │   └── OrderBook.hpp
+├── results/                        # 21-session and quoting-rule tables (csv), quoting/PREREG.md
 ├── risk/
 │   ├── RiskManager.cpp             # pre-trade gate, kill switch
 │   └── RiskManager.hpp
@@ -446,7 +458,9 @@ Roughly in order of value-for-effort:
 │   └── catch.hpp                   # vendored single-header Catch2 v2.13.10
 └── tools/
     ├── databento_feed.py           # Databento ES pull -> data/es_feed.csv (+ trade prints)
-    └── plot_pnl.py                 # pnl.csv -> chart
+    ├── multiday.py                 # the four fill rules over a range of sessions
+    ├── plot_pnl.py                 # pnl.csv -> chart
+    └── quoting_study.py            # grid and test of the microprice quoting rule
 ```
 
 ## Third-party

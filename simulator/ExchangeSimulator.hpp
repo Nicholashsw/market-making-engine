@@ -8,18 +8,15 @@
 //
 //   1. Orders are acked after a fixed ack_latency_ns (symmetric for new /
 //      cancel).
-//   2. A resting limit order fills when the opposite side of the top of
-//      book trades through its price. Concretely, for each TopOfBookEvent:
+//   2. A resting limit order fills against the top of book. With
+//      fill_on_touch = true (the default), for each TopOfBookEvent:
 //        - every resting BUY at px >= best_ask fills at its own limit px,
 //        - every resting SELL at px <= best_bid fills at its own limit px.
-//      That is: we assume that if the market *could* cross our resting
-//      order, a counterparty did fill us at our limit. This is the
-//      "optimistic passive fill" assumption.
-//   3. Queue priority is not modelled: a resting order that sits at the
-//      best price gets filled only if the market trades *through* it,
-//      never at the touch. This is conservative for a market maker.
-//   4. Fills are for the full remaining qty unless a per-order partial_size
-//      override is configured (not used by default).
+//      With fill_on_touch = false the inequalities are strict, so an order
+//      fills only when the market trades through its price.
+//   3. Queue priority is not modelled. On a touch the order is treated as
+//      first in the queue, which is optimistic for a market maker.
+//   4. Fills are for the full remaining qty. There are no partial fills.
 //   5. Marketable orders (crossing the book at submit time) are filled
 //      immediately at the resting price of the opposite side.
 //

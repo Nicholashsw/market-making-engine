@@ -38,14 +38,18 @@ opposite ends of a wire" feel without any threading.
 Three reasons:
 
 1. **Closed set.** The event types are known at compile time. New event
-   types are rare (we'd add `TradeEvent` if/when we model prints) and
-   each addition deserves a compile-time review of every site that
-   handles events. `std::visit` makes those sites visible — adding a new
-   variant member without updating dispatch sites is a compile error.
+   types are rare, and each addition deserves a review of every site that
+   handles events. `std::visit` makes those sites easy to find. The compiler
+   does not enforce it, though: the dispatch is an `if constexpr` chain with
+   no final `else`, so a new variant member that no branch handles is ignored
+   silently. `TradeEvent` is the example: it is in the variant, nothing
+   produces it, and the driver does nothing with it.
 
-2. **No heap allocations on the hot path.** A `unique_ptr<Event>`
-   hierarchy would heap-allocate every event. With variant + small
-   structs, every event lives on the stack of the bus.
+2. **No allocation per event.** A `unique_ptr<Event>` hierarchy would
+   heap-allocate every event; a variant of small structs is stored by value.
+   The hot path still allocates elsewhere: the bus is a `std::priority_queue`
+   over a vector, the simulator builds a vector of order ids on every
+   market-data event, and each log statement builds a string stream.
 
 3. **Type-driven dispatch reads better than virtual.** With
    `if constexpr` inside the visitor, the per-type handling code is
@@ -125,8 +129,10 @@ target_ask     = ceil (reservation_px + half_spread)
 This is the simplest cousin of the Avellaneda-Stoikov formulation. The
 intuition: when long, lower both quotes so the ask gets hit more easily
 (reducing inventory) and the bid is unlikely to fill (avoiding adding
-to inventory). When short, raise both. With `inv_skew = 0` it's a pure
-symmetric quoter around the mid.
+to inventory). When short, raise both. With `inv_skew = 0` it quotes
+symmetrically around the mid when the spread is an even number of ticks.
+With an odd spread the integer mid rounds down, so the offer sits one tick
+closer to the market than the bid.
 
 `requote_thresh` is the tick distance the target must move before we
 cancel-and-replace; it dampens churn from noise that doesn't matter.
