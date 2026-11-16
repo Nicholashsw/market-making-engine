@@ -93,6 +93,31 @@ TEST_CASE("strategy quotes a symmetric bid/ask at zero inventory", "[strategy]")
     REQUIRE(ask_px > bid_px);
 }
 
+TEST_CASE("quotes sit the same distance from the touch on a one-tick spread",
+          "[strategy]") {
+    Bus bus;
+    OMS oms(bus.fn());
+    RiskLimits lim;
+    RiskManager risk(lim, oms);
+
+    MMConfig cfg; cfg.sym = 0; cfg.half_spread = 2;
+    cfg.min_spread = 1; cfg.quote_size = 5; cfg.inv_skew = 0.0;
+    MarketMaker mm(cfg, oms, risk);
+
+    OrderBook book(0);
+    book.apply_top(10000, 100, 10001, 100);   // 2 * mid = 20001
+    TopOfBookEvent md{1000, 0, 10000, 100, 10001, 100};
+    mm.on_market_data(md, book);
+
+    REQUIRE(bus.count_new() == 2);
+    Price bid_px = 0, ask_px = 0;
+    for (auto& n : bus.news()) {
+        if (n.side == Side::Buy)  bid_px = n.px;
+        else                      ask_px = n.px;
+    }
+    REQUIRE(book.best_bid() - bid_px == ask_px - book.best_ask());
+}
+
 TEST_CASE("inventory skew shifts quotes in the expected direction",
           "[strategy]") {
     // With positive inventory (long), the reservation price should drop,

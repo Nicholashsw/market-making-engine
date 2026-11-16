@@ -50,6 +50,10 @@ public:
     // kInvalidPrice when the book is one-sided or crossed.
     Price mid() const;
 
+    // Twice the mid, in half-ticks, so an odd spread loses nothing. Returns
+    // kInvalidPrice when the book is one-sided or crossed.
+    Price mid2() const;
+
     // Spread in ticks; kInvalidPrice if undefined.
     Price spread() const;
 

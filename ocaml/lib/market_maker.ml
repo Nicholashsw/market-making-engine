@@ -78,11 +78,11 @@ let baseline_quote t ts (q : Feed.quote) =
   else if q.bid_sz <= 0 || q.ask_sz <= 0 || q.bid_px >= q.ask_px then cancel_all t ts
   else if q.ask_px - q.bid_px < c.min_spread then cancel_all t ts
   else begin
-    let mid = (q.bid_px + q.ask_px) / 2 in
+    let mid2 = q.bid_px + q.ask_px in
     let net = t.oms.pos.net in
-    let skewed = float_of_int mid -. (c.inv_skew *. float_of_int net) in
-    let target_bid = min (int_of_float (Float.floor (skewed -. float_of_int c.half_spread))) (q.ask_px - 1) in
-    let target_ask = max (int_of_float (Float.ceil (skewed +. float_of_int c.half_spread))) (q.bid_px + 1) in
+    let skewed2 = float_of_int mid2 -. (2.0 *. c.inv_skew *. float_of_int net) in
+    let target_bid = min (int_of_float (Float.floor ((skewed2 -. (2.0 *. float_of_int c.half_spread)) /. 2.0))) (q.ask_px - 1) in
+    let target_ask = max (int_of_float (Float.ceil ((skewed2 +. (2.0 *. float_of_int c.half_spread)) /. 2.0))) (q.bid_px + 1) in
     if target_bid >= target_ask then cancel_all t ts
     else begin
       if net + c.quote_size <= c.max_position then begin
