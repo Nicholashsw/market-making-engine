@@ -45,9 +45,11 @@ Each day gets two independent flags, fixed by the rules below before any replay.
      31 Jan, 20 Mar (FOMC); 25 Jan, 7 Mar (ECB); 23 Jan, 19 Mar (BoJ).
    - July and August 2024: 5 Jul, 2 Aug (employment); 11 Jul, 14 Aug (CPI); 31 Jul (FOMC);
      18 Jul (ECB); 31 Jul (BoJ).
-   Before the first run each date is checked against the publisher's own calendar. A wrong
-   date may be corrected, and the correction is recorded under Amendments; the rule itself
-   does not change.
+   Checked on 17 November 2026, before any run, against each publisher's own pages: all 18 dates
+   are correct and none is missing from either window (BLS 2024 release schedule;
+   federalreserve.gov FOMC calendar; boj.or.jp 2024 meeting table; ECB statements and decisions
+   of 25 January, 7 March and 18 July 2024). Euro-area flash HICP releases are not event days
+   under this rule.
 2. **Stressed day** (realised volatility). Compute 6J realised volatility for the day from
    5-minute log changes of the front contract's mid price (best bid plus best offer, halved)
    over 12:00 to 20:00 UTC. A day is stressed when that figure is above twice the median of the
