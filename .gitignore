@@ -19,3 +19,4 @@ __pycache__/
 # Second engine build output
 ocaml/_build/
 *.install
+!figures/hero.png
