@@ -282,7 +282,11 @@ Test coverage includes order book updates, OMS state transitions and PnL attribu
 rejections (max position/order/open qty/drawdown, kill switch), simulator fill rules under both
 passive-fill modes, and strategy behaviour (no quotes on crossed or one-sided books, symmetric
 quoting, inventory skew direction, max-position side suppression, and cancel-timestamp
-propagation on both `cancel_all()` routes).
+propagation on both `cancel_all()` routes). Also covered: the event bus (timestamp order,
+insertion order on ties), the config reader, the CSV feed and trade-print readers, the backtest
+driver (two runs of one feed give identical results, and the ending position equals the sum of
+signed fills), the two queue fill rules (one test per scenario of the second engine's tests), and
+quotes that sit the same number of ticks from the touch on a one-tick spread.
 
 ## Limitations and assumptions
 
@@ -292,9 +296,8 @@ This is an educational prototype. Its limits:
    and hidden liquidity are not modelled. The `OrderBook` class supports `apply_level()` for L2
    updates, so plugging in a real L2 feed is mechanical, but the simulator uses only the top of
    book.
-2. No trade prints in the C++ engine. A real exchange feed includes prints showing incoming
-   aggressors. The C++ simulator infers fills from quote movement. `tools/databento_feed.py
-   --trades-out` writes the prints, and the second engine uses them.
+2. Trade prints are used only by the two queue fill rules. `tools/databento_feed.py --trades-out`
+   writes them and `run_backtest` takes them as a third argument.
 3. Passive fill model. Two settings. `fill_on_touch = true` (default): a resting buy at p fills
    when `best_ask ≤ p`, realistic for an order improving the visible book and optimistic for an
    order at the touch. `fill_on_touch = false`: strict trade-through (`best_ask < p`),
@@ -310,10 +313,9 @@ This is an educational prototype. Its limits:
    multi-symbol is a small change; the strategy and runner assume one.
 6. No fees, no rebates, no borrow or funding. PnL is purely price difference on filled quantity.
    A fee model would go in `OMS::on_fill`.
-7. No queue-position model in the C++ engine. A real market maker's edge depends heavily on how
-   far back in the queue it is at each price level. The C++ simulator assumes infinite liquidity
-   at the limit price (full fill on touch, no partials). The second engine replays the same
-   strategy with queue position tracked from trade prints and partial fills.
+7. Queue position is estimated from top-of-book sizes and trade prints, not tracked from the full
+   order book: an order joining the best price queues behind the size displayed there, and cancels
+   are assigned either all behind it (`queue-behind`) or spread evenly (`queue-proportional`).
 8. This is not a low-latency system. The hot path uses `std::map`, `std::unordered_map`, and
    `std::variant`, which is fine for a backtest but not for a real trading loop. The data
    structures would need replacing for production.
@@ -323,19 +325,14 @@ This is an educational prototype. Its limits:
 
 Roughly in order of value for effort:
 
-1. Queue-aware fills in C++. Port the two queue rules from `ocaml/lib/exchange.ml` into
-   `ExchangeSimulator`, fed by `TradeEvent`s.
-2. Multiple strategies and symbols. The driver already keys everything by `SymbolId`; mostly a
+1. Multiple strategies and symbols. The driver already keys everything by `SymbolId`; mostly a
    matter of registering N strategies.
-3. Latency jitter. Replace constant latency with a `std::function<Timestamp()>` distribution.
-4. Linear-time risk checks. `RiskManager::check_new_order` scans every order the OMS has ever
-   seen, which makes a full session quadratic; the second engine's OMS keeps live orders in their
-   own table and runs about a hundred times faster on the same feed.
-5. Real feed plug-in. Replace `CsvFeedReader` with a Databento or LOBSTER reader; the rest of the
+2. Latency jitter. Replace constant latency with a `std::function<Timestamp()>` distribution.
+3. Real feed plug-in. Replace `CsvFeedReader` with a Databento or LOBSTER reader; the rest of the
    pipeline doesn't change.
-6. Better data structures on the hot path. Replace `std::map` with tick-indexed arrays; replace
+4. Better data structures on the hot path. Replace `std::map` with tick-indexed arrays; replace
    `std::variant` dispatch with a function table if profiling shows it matters.
-7. More strategies. Stoikov-style optimal market making, simple stat-arb, momentum execution.
+5. More strategies. Stoikov-style optimal market making, simple stat-arb, momentum execution.
 
 ## Repository layout
 
@@ -396,6 +393,11 @@ Roughly in order of value for effort:
 │   ├── MarketMaker.hpp
 │   └── Strategy.hpp                # base interface
 ├── tests/
+│   ├── temp_file.hpp               # temporary file helper for the tests
+│   ├── test_backtest.cpp
+│   ├── test_config.cpp
+│   ├── test_event_bus.cpp
+│   ├── test_feed_reader.cpp
 │   ├── test_main.cpp               # Catch2 main
 │   ├── test_oms.cpp
 │   ├── test_orderbook.cpp
@@ -405,7 +407,13 @@ Roughly in order of value for effort:
 ├── third_party/
 │   └── catch.hpp                   # vendored single-header Catch2 v2.13.10
 └── tools/
+    ├── bench_replay.sh             # replay timing on seeded feeds of increasing size
     ├── databento_feed.py           # Databento ES pull -> data/es_feed.csv (+ trade prints)
+    ├── fx_day_labels.py            # 6E/6J day labels: event, stressed, thin
+    ├── generate_feed.py            # seeded random-walk feed
+    ├── generate_oscillating_feed.py  # seeded sine-wave feed
+    ├── generate_stable_feed.py     # seeded feed with a stable mid and wide spread
+    ├── mbo_feed.py                 # 6E/6J order-book (MBO) data -> top-of-book and trade feeds
     ├── multiday.py                 # the four fill rules over a range of sessions
     ├── plot_pnl.py                 # pnl.csv -> chart
     └── quoting_study.py            # grid and test of the microprice quoting rule

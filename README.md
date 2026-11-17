@@ -17,16 +17,16 @@ are in [docs/architecture.md](docs/architecture.md).
 - An inventory-aware market maker: it quotes around the mid price and leans its quotes away from
   the side that would add to its position.
 - Python tools that pull CME data from Databento, run many sessions, and measure markouts.
-- A second implementation of the replay, used to cross-check the C++ engine fill for fill and to
-  add two fill rules based on queue position.
+- Four fill rules in the C++ engine, two of them based on queue position. A second implementation
+  of the replay cross-checks the C++ engine fill for fill under all four.
 
 ## Data
 
 CME E-mini S&P 500 futures (ES) top of book and trade prints from
 [Databento](https://databento.com) (GLBX.MDP3 `mbp-1`), regular hours 13:30 to 20:00 UTC. Market
-data is licensed and is not in the repo. The feed files behind the results below were not kept,
-so the single-day run cannot be regenerated without pulling the data again; the multi-day tables
-are saved in `results/`.
+data is licensed and is not in the repo. The 21 sessions were pulled again on 17 November 2026 and
+the raw files kept; rebuilt from them, the published 21-session table reproduces exactly, all 84
+rows.
 
 ## Method
 
@@ -43,6 +43,10 @@ are saved in `results/`.
 - Daily P&L is regressed on ES's open-to-close move to separate direction from spread capture.
 
 ## Main result
+
+The tables in this section come from the engine as first published, where the mid was rounded down
+to a whole tick. The engine now carries the mid in half-ticks; the results for that version follow
+under "With the mid fixed".
 
 One day, ESZ6 on Friday 16 October 2026 (8,907,105 `mbp-1` records, of which 8,406,677 change the
 top of book, and 500,392 trade prints; pull cost US$1.19). Markouts are mean ticks per fill (`analytics/markouts.py`).
@@ -71,12 +75,29 @@ The t (mean) column is the average daily PnL over its standard error; the last t
 the regression on ES's move (US$ per index point, PnL on a flat day, share of variation
 explained). Every rule loses money on average, and none significantly.
 
+### With the mid fixed
+
+The same 21 sessions with the mid carried in half-ticks, so quotes sit symmetrically around it
+(`results/multiday_summary_halftick_mid.csv`, `results/multiday_by_rule_halftick_mid.csv`):
+
+| Fill rule | Mean daily PnL | Median | Days positive | t (mean) | Per point of ES move (t) | Flat-day PnL (t) | R² |
+|---|---|---|---|---|---|---|---|
+| `touch` | -US$7,708 | -US$6,125 | 5 of 21 | -2.60 | -US$9 (-0.12) | -US$7,722 (-2.54) | 0.00 |
+| `through` | -US$11,327 | -US$7,500 | 6 of 21 | -2.26 | US$144 (1.13) | -US$11,107 (-2.23) | 0.06 |
+| `queue-proportional` | -US$8,848 | -US$9,500 | 9 of 21 | -1.79 | US$160 (1.28) | -US$8,603 (-1.77) | 0.08 |
+| `queue-behind` | -US$7,489 | -US$12,000 | 9 of 21 | -1.59 | US$139 (1.17) | -US$7,276 (-1.56) | 0.07 |
+
+The link to the market's direction disappears and the losses remain: under touch and through they
+are now significant at the usual 5% level. 16 October under touch goes from US$30,125 to
+-US$24,125 (77 fills either way).
+
 ## What didn't work
 
 - Most of the day-to-day swing is direction, from a rounding bias. `OrderBook::mid()` divides in
   whole ticks, so on ES's one-tick spread the mid rounds down onto the bid and the strategy sits
   short one quote (10 contracts), which earns -US$500 per index point: the touch-rule slope is
-  -US$499, and the move explains 58% of the variance. Both engines carry the same rounding.
+  -US$499, and the move explains 58% of the variance. Carrying the mid in half-ticks removes this
+  (slope -US$9, R² 0.00) and leaves a loss on every rule.
 - 16 October was the sample's largest fall (ES -99.75), so its gain was the luckiest case.
 - The touch rule's gain does not survive queue position: the same quotes lose about US$4,700, and
   touch fills start under water (0 ms markout -0.94 ticks).
@@ -91,7 +112,7 @@ explained). Every rule loses money on average, and none significantly.
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/unit_tests           # 32 cases, 131 assertions
+./build/unit_tests           # 56 cases, 257 assertions
 ```
 
 To run on real data, pull a day with your own Databento key (about US$1.20 a day):
@@ -102,6 +123,11 @@ python3 tools/databento_feed.py --date 2026-10-16 --symbol ESZ6
 ./build/run_backtest data/es.ini data/es_feed.csv
 python3 tools/plot_pnl.py pnl.csv --out docs/pnl_es.png --tick-size 0.25 --tick-value 12.5
 ```
+
+`fill_rule = touch | through | queue-behind | queue-proportional` in the `.ini` selects the fill
+rule. The two queue rules also need the trade prints as a third argument:
+`./build/run_backtest data/es.ini data/es_feed.csv data/es_trades.csv`
+(`tools/databento_feed.py --trades-out data/es_trades.csv` writes them).
 
 Requirements: a C++20 compiler, CMake 3.16+, macOS or Linux. `third_party/catch.hpp` is the
 vendored Catch2 v2.13.10 test framework (Boost Software License 1.0); everything else is MIT
