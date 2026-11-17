@@ -32,5 +32,5 @@ price is usually about to move through it. That loss times the volume is the who
 against -US$70,900 measured). The baseline quotes behind the touch, fills rarely, and its fills
 keep their edge at 1 minute and 5 minutes. With 47 tests counted the Bonferroni bar is |t| >
 4.55; the new rule's losses against the baseline clear it under the two queue rules (t of the
-daily difference -4.77 and -4.87), so the result is not noise. The new rule does not beat the
+daily difference -4.87 under queue-proportional, -4.77 under queue-behind), so the result is not noise. The new rule does not beat the
 baseline's markouts, so it was not ported to C++, and `crosscheck.sh` is unchanged.

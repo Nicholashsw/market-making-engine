@@ -55,7 +55,7 @@ top of book, and 500,392 trade prints; pull cost US$1.19). Markouts are mean tic
 |---|---|---|---|---|---|---|---|---|
 | `touch` (the C++ default) | 77 | 770 | US$30,125 | US$27,625 | -0.94 | -0.33 | -1.53 | +1.16 |
 | `through` | 31 | 310 | -US$13,375 | US$37,250 | -1.84 | -1.08 | -1.82 | -4.66 |
-| `queue-proportional` | 117 | 1,112 | -US$4,663 | US$29,325 | +1.33 | -0.64 | -1.33 | -0.56 |
+| `queue-proportional` | 117 | 1,112 | -US$4,663 | US$29,325 | +1.32 | -0.64 | -1.33 | -0.56 |
 | `queue-behind` | 118 | 1,112 | -US$4,663 | US$29,325 | +1.31 | -0.62 | -1.71 | -0.53 |
 
 ![PnL on ESZ6, 16 Oct 2026](docs/pnl_es.png)
