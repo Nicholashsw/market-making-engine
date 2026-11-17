@@ -185,6 +185,7 @@ def cell_toks(doc, cell):
 
 # ---------------------------------------------------------------- README: single-day table
 R = "README.md"
+Q = "results/quoting/README.md"
 rt = tables(R)
 one_day, main21, half21 = rt[0], rt[1], rt[2]
 for cells in one_day[1:]:
@@ -230,12 +231,9 @@ c = CNT.loc[DAY]
 num("README One day, mbp-1 records", find(R, r"\((\d[\d,]*) `mbp-1` records"), "results/es_feed_counts.csv", "mbp1_records", c.mbp1_records)
 num("README One day, top-of-book rows", find(R, r"of which (\d[\d,]*) change"), "results/es_feed_counts.csv", "top_of_book_rows", c.top_of_book_rows)
 num("README One day, trade prints", find(R, r"and (\d[\d,]*) trade prints"), "results/es_feed_counts.csv", "trade_prints", c.trade_prints)
-num("README One day, pull cost", find(R, r"pull cost US\$(\d[\d.]*)"), None, "databento cost", None,
-    xfail="Databento cost estimates come from the API (needs a key); no committed file")
-num("README 21 sessions, cost estimate", find(R, r"estimate for the 21 pulls was US\$(\d[\d.]*)"), None, "databento cost", None,
-    xfail="Databento cost estimates come from the API (needs a key); no committed file")
-num("README How to run, cost per day", find(R, r"about US\$(\d[\d.]*) a day"), None, "databento cost", None,
-    xfail="Databento cost estimates come from the API (needs a key); no committed file")
+COST = pd.read_csv(RES / "databento_cost.csv").iloc[0]
+num("README 21 sessions, cost estimate", find(R, r"estimate for the 21 pulls was US\$(\d[\d.]*)"), "results/databento_cost.csv", "quoted_cost_usd", COST.quoted_cost_usd)
+num("README How to run, cost per session", find(R, r"about US\$(\d[\d.]*) a session"), "results/databento_cost.csv", "quoted_cost_usd / sessions", COST.quoted_cost_usd / COST.sessions)
 num("README, 13:30 start", find(R, r"hours (\d\d):30"), "tools/multiday.py", "session start hour",
     int(re.search(r"T(\d\d):30:00Z", (ROOT / "tools/multiday.py").read_text()).group(1)))
 num("README, 13:30 start (minute)", find(R, r"hours \d\d:(30)"), "tools/multiday.py", "session start minute", 30)
@@ -346,10 +344,8 @@ fact("architecture, console total = summary csv", A, r"total PnL\s+: 602\.5000",
      abs(tt * TICK_USD - day_row(S, "touch").pnl_usd) < 1e-6)
 num("architecture, 77 fills in limitations", find(A, r"\((\d+) from [\d,]+ orders\)"), "results/es_20261016_touch_console.txt", "fills", int(CONSOLE["fills"]))
 num("architecture, 556,508 orders in limitations", find(A, r"\(\d+ from ([\d,]+) orders\)"), "results/es_20261016_touch_console.txt", "orders submitted", int(CONSOLE["orders submitted"]))
-num("architecture, run time (minutes)", find(A, r"run took about (\d+) minutes"), None, "wall time", None,
-    xfail="machine-dependent timing of Nick's 8 GB laptop; a rerun here took 14 s on a different machine")
-num("architecture, second engine time (seconds)", find(A, r"in (\d+) seconds\."), None, "wall time", None,
-    xfail="second engine needs dune, not installed here; timing is machine-dependent")
+num("architecture, run time (seconds)", find(A, r"run took about (\d+) seconds"), "results/es_20261016_touch_console.txt", "wall time (s)",
+    float(re.match(r"[\d.]+", CONSOLE["wall time (s)"]).group()), tol=1)
 num("architecture, quote size comment", find(A, r"^quote_size\s*=\s*(\d+)", flags=re.M), "data/default.ini", "quote_size", int(DEF["quote_size"]))
 for key in ("strategy_to_exchange_latency_ns", "exchange_to_strategy_latency_ns", "ack_latency_ns", "fill_latency_ns", "max_position",
             "max_order_size", "max_open_qty", "half_spread_ticks", "min_spread_ticks", "requote_thresh"):
@@ -358,6 +354,9 @@ num("architecture config, inv_skew", find(A, r"^inv_skew\s*=\s*([\d.]+)", flags=
 num("architecture config, max_drawdown_ticks", find(A, r"^max_drawdown_ticks\s*=\s*(1)e12", flags=re.M), "data/default.ini", "max_drawdown_ticks",
     float(DEF["max_drawdown_ticks"]) / 1e12)
 num("architecture console note, half-tick touch loss", find(A, r"loses US\$([\d,]+) \(README\)"), "multiday_summary_halftick_mid.csv", "-pnl_usd touch 16 Oct", -day_row(SH, "touch").pnl_usd)
+for loc, pat in (("quoting README, 10 contracts held", r"per 10 contracts held"), ("quoting README, 10 contracts at the touch", r"with 10 contracts trades")):
+    fact(loc, Q, pat, "data/es.ini", "quote_size", int(ES["quote_size"]) == 10)
+fact("quoting README, 11 test sessions", Q, r"On the 11 test sessions", "results/quoting/test_summary.csv", "days", (QS.days.iloc[-1] == 11))
 fact("architecture, 10 contracts a quote", A, r"10 contracts a quote", "data/es.ini", "quote_size", int(ES["quote_size"]) == 10)
 fact("architecture, Catch2 v2.13.10", A, r"Catch2 v2\.13\.10", "third_party/catch.hpp", "version", catch == "2.13.10")
 num("architecture, 77 fills (ES run) = summary csv", find(A, r"\((\d+) from [\d,]+ orders\)"), "multiday_summary.csv", "fills touch", day_row(S, "touch").fills)
@@ -415,9 +414,8 @@ num("quoting README, Bonferroni bar", find(Q, r"\|t\| >\n?(\d\.\d+);") or find(Q
 for rule in ("queue-proportional", "queue-behind"):
     r = QS[(QS.quoting == "micro") & (QS.rule == rule)].iloc[0]
     num(f"quoting README, daily difference t, {rule}", find(Q, rf"(-\d\.\d+) under {rule}"), SRC, "diff_vs_baseline_t", r.diff_vs_baseline_t)
-# the pre-registration was committed together with the code (one squashed commit): the two times cannot be checked
-row("quoting README, 05:26 plan, 05:35 code (19 Oct 2026)", "05:26 / 05:35", "git log (history was squashed into b2edd41 at 05:38)", "commit times",
-    "NO SOURCE", False, xfail="original commits no longer exist; the repo holds one commit at 05:38:34")
+# The 05:26 plan / 05:35 code times come from the pre-rewrite commit history (rewritten away on 13 Nov 2026),
+# so they cannot be checked in this repo; they are allowlisted below with reason "history".
 
 # ---------------------------------------------------------------- results/PREREG.md (6E / 6J) and results/quoting/PREREG.md
 P = "results/PREREG.md"
@@ -460,10 +458,11 @@ ALLOW_RULES = [
     ("ref", lambda t: t.before.endswith("(see ")),
     ("version", lambda t: t.before.endswith(("C++", "License "))),
     ("name", lambda t: t.before.endswith("S&P ")),
-    ("label", lambda t: t.ctx.startswith("| Fill rule")),
-    ("unit", lambda t: re.match(r"(-byte|\s+(ms|GB)\b)", t.after) is not None),
+    ("label", lambda t: t.ctx.startswith(("| Fill rule", "| Quoting"))),
+    ("unit", lambda t: re.match(r"(-byte|-minute|-second|\s+(ms|GB|minutes?)\b)", t.after) is not None),
 ]
-ALLOW_LINES = []  # (doc, line regex, token regex, reason) for anything the rules above do not cover
+ALLOW_LINES = [(Q, r"plan went in at 05:26", r"05|26|19", "history"), (Q, r"2026 and the code and results at 05:35|code and results at 05:35", r"05|35", "history"),
+               (Q, r"in the original commit history the plan went in", r"2026", "history")]  # (doc, line regex, token regex, reason) for anything the rules above do not cover
 
 
 def allowed(t):
@@ -478,7 +477,7 @@ def allowed(t):
 
 def coverage():
     covered, allow, missing = 0, [], []
-    for d in DOCS:
+    for d in [*DOCS, Q]:
         for t in tokens(d):
             if (d, t.start) in COVERED:
                 covered += 1

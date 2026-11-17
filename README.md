@@ -49,7 +49,7 @@ to a whole tick. The engine now carries the mid in half-ticks; the results for t
 under "With the mid fixed".
 
 One day, ESZ6 on Friday 16 October 2026 (8,907,105 `mbp-1` records, of which 8,406,677 change the
-top of book, and 500,392 trade prints; pull cost US$1.19). Markouts are mean ticks per fill (`analytics/markouts.py`).
+top of book, and 500,392 trade prints). Markouts are mean ticks per fill (`analytics/markouts.py`).
 
 | Fill rule | Fills | Contracts | Total PnL | Max drawdown | 0 ms | 1 s | 1 m | 5 m |
 |---|---|---|---|---|---|---|---|---|
@@ -115,7 +115,7 @@ cmake --build build -j
 ./build/unit_tests           # 56 cases, 257 assertions
 ```
 
-To run on real data, pull a day with your own Databento key (about US$1.20 a day):
+To run on real data, pull a day with your own Databento key (about US$0.75 a session on average):
 
 ```bash
 pip install databento numpy pandas matplotlib

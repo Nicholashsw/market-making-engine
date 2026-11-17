@@ -248,8 +248,8 @@ kill switch tripped : no
 
 PnL is in ticks times contracts (the first figure is ticks times `tick_size`, that is index
 points times contracts). At US$12.50 a tick, total PnL is about US$30,100 and the max drawdown
-about US$27,600. The run took about 18 minutes on an 8 GB laptop. The second engine with the
-touch rule gives the same summary and a byte-identical fill blotter in 11 seconds.
+about US$27,600. The run took about 14 seconds on a Mac (Release build). The second engine with the
+touch rule gives the same summary and a byte-identical fill blotter.
 
 
 ## Configuration

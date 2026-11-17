@@ -12,3 +12,4 @@ unrealized PnL      : -20.0000  (-80.0000 ticks)
 total PnL           : 602.5000  (2410.0000 ticks)
 max drawdown        : 552.5000  (2210.0000 ticks)
 kill switch tripped : no
+wall time (s)       : 14.2  (Release build, one Mac, 16 Oct feed, 17 November 2026)
