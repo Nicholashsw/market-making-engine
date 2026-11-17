@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Run the OCaml replay under all four fill rules on a range of ES sessions.
+Run the second engine's replay under all four fill rules on a range of ES sessions.
 
     export DATABENTO_API_KEY=...
     python3 tools/multiday.py --start 2026-09-18 --end 2026-10-16 --data-dir DIR

@@ -16,6 +16,6 @@ trades.csv
 data/*.csv
 __pycache__/
 
-# OCaml build output
+# Second engine build output
 ocaml/_build/
 *.install

@@ -292,8 +292,8 @@ quotes that sit the same number of ticks from the touch on a one-tick spread.
 
 This is an educational prototype. Its limits:
 
-1. Top of book only. The feed format is `(bid_px, bid_sz, ask_px, ask_sz)`. Depth, queue position,
-   and hidden liquidity are not modelled. The `OrderBook` class supports `apply_level()` for L2
+1. Top of book only. The feed format is `(bid_px, bid_sz, ask_px, ask_sz)`. Depth and hidden
+   liquidity are not modelled; queue position is estimated (see 7). The `OrderBook` class supports `apply_level()` for L2
    updates, so plugging in a real L2 feed is mechanical, but the simulator uses only the top of
    book.
 2. Trade prints are used only by the two queue fill rules. `tools/databento_feed.py --trades-out`

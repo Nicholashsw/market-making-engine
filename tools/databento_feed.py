@@ -18,8 +18,8 @@ changes; rows with a missing or crossed side are skipped.
 
 --trades-out also writes the trade prints from the same records (mbp-1 carries
 them as action T): ts_ns, symbol, side, px, sz, with side the aggressor (B buy,
-S sell) and px in ticks. The OCaml replay's queue fill rules read this file; the
-C++ engine does not need it.
+S sell) and px in ticks. The queue fill rules in both engines read this file;
+touch and through do not need it.
 
 Requires: pip install databento
 """

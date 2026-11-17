@@ -6,7 +6,7 @@ Written on 19 October 2026, before any run of the new rule.
 
 The baseline is the existing market maker: quotes two ticks either side of an
 inventory-skewed mid, requoted on almost every top-of-book change. The new rule, in the
-OCaml replay:
+second engine's replay:
 
 - **Fair value** is the microprice, (bid x ask size + ask x bid size) / (bid size + ask size).
 - **Quotes join the touch**: the bid at the best bid, the offer at the best offer.

@@ -4,7 +4,7 @@
 
 / feed:  ts_ns,symbol,bid_px,bid_sz,ask_px,ask_sz   (the engine's input)
 / fills: ts_ns,order_id,side,px_ticks,qty          (run_backtest's trades.csv, or a
-/        blotter from the OCaml replay: same layout, so fill rules compare directly)
+/        blotter from the second engine's replay: same layout, so fill rules compare directly)
 
 / The markout at horizon h is side * (mid at fill time + h - fill price), in ticks:
 / positive means the fill was worth something h later. The prevailing mid at a
