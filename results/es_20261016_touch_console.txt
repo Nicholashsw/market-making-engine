@@ -1,0 +1,14 @@
+# loaded 8406677 md events for symbol ESZ6
+
+=== Backtest summary ===
+symbol              : ESZ6
+md events           : 8406677
+orders submitted    : 556508
+fills               : 77
+ending position     : 10
+last mid (ticks)    : 30812
+realized PnL        : 622.5000  (2490.0000 ticks)
+unrealized PnL      : -20.0000  (-80.0000 ticks)
+total PnL           : 602.5000  (2410.0000 ticks)
+max drawdown        : 552.5000  (2210.0000 ticks)
+kill switch tripped : no
