@@ -86,14 +86,6 @@ explained). Every rule loses money on average, and none significantly.
   a Bonferroni bar of |t| > 4.55 over 47 tests. Details in
   [results/quoting/README.md](results/quoting/README.md).
 
-## What I learned
-
-<!-- TODO Nick: three bullets in your own words. -->
-
-- 
-- 
-- 
-
 ## How to run
 
 ```bash
