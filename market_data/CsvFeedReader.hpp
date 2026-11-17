@@ -44,6 +44,12 @@ public:
     // on malformed input with line number.
     static std::vector<TopOfBookEvent> read(const std::string& path,
                                             SymbolTable& symbols);
+
+    // Trade prints, one per line: ts_ns,symbol,side,px,sz. Side is the
+    // aggressor, B or S; px is in ticks. Same ordering and error rules as
+    // read().
+    static std::vector<TradeEvent> read_trades(const std::string& path,
+                                               SymbolTable& symbols);
 };
 
 } // namespace lmm

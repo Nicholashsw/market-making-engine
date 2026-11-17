@@ -39,11 +39,10 @@ Three reasons:
 
 1. **Closed set.** The event types are known at compile time. New event
    types are rare, and each addition deserves a review of every site that
-   handles events. `std::visit` makes those sites easy to find. The compiler
-   does not enforce it, though: the dispatch is an `if constexpr` chain with
-   no final `else`, so a new variant member that no branch handles is ignored
-   silently. `TradeEvent` is the example: it is in the variant, nothing
-   produces it, and the driver does nothing with it.
+   handles events. `std::visit` makes those sites easy to find. The dispatch is
+   an `if constexpr` chain that ends in a `static_assert`, so a new variant
+   member that no branch handles is a compile error. `TradeEvent` is the example: it is in the
+   variant, nothing produces it, and the driver does nothing with it.
 
 2. **No allocation per event.** A `unique_ptr<Event>` hierarchy would
    heap-allocate every event; a variant of small structs is stored by value.
@@ -101,6 +100,20 @@ In the current simulator they happen to receive identical input, but
 keeping them separate is the right boundary. A future change — for
 example, to model that the strategy sees data with extra wire latency
 relative to the simulator's own state — slots in cleanly.
+
+## Queue fill rules
+
+With `fill_rule = queue-behind` or `queue-proportional` the simulator also
+reads trade prints (`run_backtest`'s optional third argument). The driver
+queues the prints before the quotes, so a print with the same timestamp as a
+quote is handled first. Each resting order keeps `ahead` (displayed size in
+front of it), `level_size` (displayed size at its price at the last quote) and
+`traded` (printed at its price since then). A print at the order's price
+reduces `ahead` and fills only what is left over, so fills can be partial. A
+shrink in the displayed size that prints do not explain is a cancel: the
+behind rule assumes it came from behind the order, the proportional rule
+removes the order's share of it from `ahead`. `touch` and `through` keep the
+`fill_on_touch` behaviour and ignore prints.
 
 ## Why no threading
 

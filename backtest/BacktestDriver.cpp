@@ -24,6 +24,14 @@ void BacktestDriver::accept_oms_event(const Event& e) {
             Timestamp arrival = ev.ts + cfg_.strategy_to_exchange_latency_ns;
             auto e2 = ev; e2.ts = arrival;
             bus_.push(arrival, Event{e2});
+        } else if constexpr (std::is_same_v<T, TopOfBookEvent> ||
+                             std::is_same_v<T, TradeEvent> ||
+                             std::is_same_v<T, AckEvent> ||
+                             std::is_same_v<T, FillEvent> ||
+                             std::is_same_v<T, CancelAckEvent>) {
+            // Not emitted by the OMS; ignored.
+        } else {
+            static_assert(always_false<T>, "unhandled event type");
         }
     }, e);
 }
@@ -36,8 +44,12 @@ void BacktestDriver::accept_sim_event(Timestamp emitted_ts, Event e) {
     bus_.push(arrival, std::move(e));
 }
 
-BacktestResult BacktestDriver::run(const std::vector<TopOfBookEvent>& md) {
+BacktestResult BacktestDriver::run(const std::vector<TopOfBookEvent>& md,
+                                   const std::vector<TradeEvent>& trades) {
     // Seed the bus with market data events.
+    for (const auto& t : trades) {
+        bus_.push(t.ts, Event{t});
+    }
     for (const auto& m : md) {
         bus_.push(m.ts, Event{m});
     }
@@ -127,9 +139,10 @@ void BacktestDriver::dispatch(Timestamp ts, const Event& e) {
             strat_->on_cancel_ack(ev);
 
         } else if constexpr (std::is_same_v<T, TradeEvent>) {
-            // Not used in the basic backtest, but dispatched for
-            // completeness so future strategies can consume prints.
-            (void)ev;
+            sim_.on_trade(ev);
+
+        } else {
+            static_assert(always_false<T>, "unhandled event type");
         }
     }, e);
 }

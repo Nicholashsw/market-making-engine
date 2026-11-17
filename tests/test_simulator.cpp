@@ -134,3 +134,175 @@ TEST_CASE("cancel before fill acks accepted; cancel after fill acks rejected",
     }
     REQUIRE(reject_count == 1);
 }
+
+// --- Queue fill rules --------------------------------------------------------
+//
+// Zero latencies, so every fill carries the timestamp of the event that caused
+// it. The position in the queue is not exposed; it shows up in which prints and
+// quotes fill the order.
+
+namespace {
+
+struct Fill {
+    OrderId id; Price px; Qty qty; bool is_final;
+    bool operator==(const Fill&) const = default;
+};
+
+struct QueueRig {
+    Capture cap;
+    ExchangeSimulator sim;
+
+    explicit QueueRig(QueueRule rule)
+        : sim(config(rule), cap.fn()) {}
+
+    static SimulatorConfig config(QueueRule rule) {
+        SimulatorConfig c;
+        c.ack_latency_ns = 0; c.fill_latency_ns = 0; c.queue = rule;
+        return c;
+    }
+
+    void quote(Timestamp ts, Price bp, Qty bs, Price ap, Qty as) {
+        sim.on_market_data(TopOfBookEvent{ts, 0, bp, bs, ap, as});
+    }
+    void order(Timestamp ts, OrderId id, Side s, Price px, Qty qty) {
+        sim.on_new_order(NewOrderEvent{id, ts, 0, s, px, qty});
+    }
+    void print(Timestamp ts, Side aggressor, Price px, Qty sz) {
+        sim.on_trade(TradeEvent{ts, 0, px, sz, aggressor});
+    }
+    // Fills since the last call.
+    std::vector<Fill> fills() {
+        std::vector<Fill> out;
+        for (auto& [t, e] : cap.out)
+            if (auto* f = std::get_if<FillEvent>(&e))
+                out.push_back({f->id, f->px, f->qty, f->is_final});
+        cap.out.clear();
+        return out;
+    }
+};
+
+using Fills = std::vector<Fill>;
+
+} // namespace
+
+TEST_CASE("queue: a bid joining the touch queues behind the displayed size",
+          "[sim][queue]") {
+    QueueRig r(QueueRule::Behind);
+    r.quote(1, 100, 30, 101, 30);
+    r.order(2, 1, Side::Buy, 100, 10);
+    r.fills();
+
+    // 30 ahead: a print of 20 leaves 10 ahead and fills nothing.
+    r.print(3, Side::Sell, 100, 20);
+    REQUIRE(r.fills().empty());
+    // 15 more: 10 clear the queue, 5 reach the order (partial fill).
+    r.print(4, Side::Sell, 100, 15);
+    REQUIRE(r.fills() == Fills{{1, 100, 5, false}});
+    // The remaining 5.
+    r.print(5, Side::Sell, 100, 10);
+    REQUIRE(r.fills() == Fills{{1, 100, 5, true}});
+    REQUIRE(r.sim.live_orders() == 0);
+}
+
+TEST_CASE("queue: a bid inside the spread is alone at its price",
+          "[sim][queue]") {
+    QueueRig r(QueueRule::Behind);
+    r.quote(1, 100, 30, 103, 30);
+    r.order(2, 1, Side::Buy, 101, 10);
+    r.quote(3, 100, 30, 102, 30);
+    REQUIRE(r.fills().empty());
+    r.quote(4, 100, 30, 101, 30);
+    REQUIRE(r.fills() == Fills{{1, 101, 10, true}});
+}
+
+TEST_CASE("queue: touch ignores prints and fills once the offer reaches the bid",
+          "[sim][queue]") {
+    QueueRig t(QueueRule::None);
+    t.quote(1, 100, 30, 101, 30);
+    t.order(2, 1, Side::Buy, 100, 10);
+    t.print(3, Side::Sell, 100, 20);
+    REQUIRE(t.fills().empty());
+    t.quote(4, 99, 10, 100, 5);
+    REQUIRE(t.fills() == Fills{{1, 100, 10, true}});
+
+    // Under the queue rule the same path fills nothing: 10 were still ahead
+    // when the level cleared.
+    QueueRig q(QueueRule::Behind);
+    q.quote(1, 100, 30, 101, 30);
+    q.order(2, 1, Side::Buy, 100, 10);
+    q.print(3, Side::Sell, 100, 20);
+    q.quote(4, 99, 10, 100, 5);
+    REQUIRE(q.fills().empty());
+    // The bid's price left the book, so it is now first, and an offer at its
+    // price fills it.
+    q.quote(5, 99, 10, 100, 5);
+    REQUIRE(q.fills() == Fills{{1, 100, 10, true}});
+}
+
+TEST_CASE("queue: cancels are attributed by rule", "[sim][queue]") {
+    // 40 ahead, level grows to 60, then falls to 50: 10 cancelled. A print of
+    // 41 then shows how much was ahead: it fills 1 if 40 were, 7 if 34 were.
+    auto filled_by_print_of_41 = [](QueueRule rule) {
+        QueueRig r(rule);
+        r.quote(1, 100, 40, 101, 30);
+        r.order(2, 1, Side::Buy, 100, 10);
+        r.quote(3, 100, 60, 101, 30);
+        r.quote(4, 100, 50, 101, 30);
+        r.fills();
+        r.print(5, Side::Sell, 100, 41);
+        auto f = r.fills();
+        return f.empty() ? Qty{0} : f[0].qty;
+    };
+    REQUIRE(filled_by_print_of_41(QueueRule::Behind) == 1);
+    REQUIRE(filled_by_print_of_41(QueueRule::Proportional) == 7);
+
+    // A shrink fully explained by prints is not read as cancels: 20 printed,
+    // 20 left shown, so 20 are still ahead.
+    QueueRig r(QueueRule::Proportional);
+    r.quote(1, 100, 40, 101, 30);
+    r.order(2, 1, Side::Buy, 100, 10);
+    r.print(3, Side::Sell, 100, 20);
+    r.quote(4, 100, 20, 101, 30);
+    r.print(5, Side::Sell, 100, 25);
+    REQUIRE(r.fills() == Fills{{1, 100, 5, false}});
+}
+
+TEST_CASE("queue: a print through the price fills outright", "[sim][queue]") {
+    QueueRig r(QueueRule::Behind);
+    r.quote(1, 100, 50, 101, 30);
+    r.order(2, 1, Side::Buy, 100, 10);
+    r.print(3, Side::Sell, 99, 5);
+    REQUIRE(r.fills() == Fills{{1, 100, 10, true}});
+
+    // A sell-side print does not touch a resting offer.
+    QueueRig s(QueueRule::Behind);
+    s.quote(1, 100, 50, 101, 30);
+    s.order(2, 1, Side::Sell, 101, 10);
+    s.print(3, Side::Sell, 100, 50);
+    REQUIRE(s.fills().empty());
+}
+
+TEST_CASE("queue: an order behind the touch has no position until it is the best",
+          "[sim][queue]") {
+    QueueRig r(QueueRule::Behind);
+    r.quote(1, 100, 30, 101, 30);
+    r.order(2, 1, Side::Buy, 99, 10);
+    // A print at its price does not fill it.
+    r.print(3, Side::Sell, 99, 5);
+    REQUIRE(r.fills().empty());
+    // Its price becomes the best with 25 shown: it queues behind all 25.
+    r.quote(4, 99, 25, 100, 30);
+    r.print(5, Side::Sell, 99, 25);
+    REQUIRE(r.fills().empty());
+    r.print(6, Side::Sell, 99, 4);
+    REQUIRE(r.fills() == Fills{{1, 99, 4, false}});
+}
+
+TEST_CASE("queue: a marketable order fills at the best offer and never rests",
+          "[sim][queue]") {
+    QueueRig r(QueueRule::Behind);
+    r.quote(1, 100, 30, 101, 30);
+    r.order(2, 1, Side::Buy, 102, 10);
+    REQUIRE(r.fills() == Fills{{1, 101, 10, true}});
+    REQUIRE(r.sim.live_orders() == 0);
+}

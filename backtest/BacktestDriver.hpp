@@ -56,7 +56,10 @@ public:
 
     // Feed an array of pre-sorted market data events and run until the
     // queue drains.
-    BacktestResult run(const std::vector<TopOfBookEvent>& md);
+    // Trade prints, if any, are queued ahead of the quotes so that a print
+    // with the same timestamp as a quote is handled first.
+    BacktestResult run(const std::vector<TopOfBookEvent>& md,
+                       const std::vector<TradeEvent>& trades = {});
 
     // Called by the OMS via its send callback. Schedules the event at the
     // exchange with strategy->exchange latency added.

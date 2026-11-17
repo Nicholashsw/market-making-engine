@@ -101,4 +101,9 @@ using Event = std::variant<
     CancelAckEvent
 >;
 
+// Lets the last branch of an `if constexpr` chain over the event variant
+// fail to compile when it is reached: `else static_assert(always_false<T>, ...)`.
+template <class>
+inline constexpr bool always_false = false;
+
 } // namespace lmm

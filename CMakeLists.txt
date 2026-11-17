@@ -42,6 +42,10 @@ add_executable(unit_tests
     tests/test_risk.cpp
     tests/test_simulator.cpp
     tests/test_strategy.cpp
+    tests/test_event_bus.cpp
+    tests/test_config.cpp
+    tests/test_feed_reader.cpp
+    tests/test_backtest.cpp
 )
 target_include_directories(unit_tests PRIVATE third_party)
 target_link_libraries(unit_tests PRIVATE mm_engine_core)
