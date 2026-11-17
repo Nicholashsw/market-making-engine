@@ -24,13 +24,15 @@ void MarketMaker::on_market_data(const TopOfBookEvent& md,
         return;
     }
 
-    Price mid = book.mid();
+    // Work in half-ticks (twice the mid) so an odd spread does not round the
+    // mid down; each quote is rounded outward to a whole tick at the end.
+    Price mid2 = book.mid2();
     const auto& pos = oms_.position(cfg_.sym);
-    // Inventory skew: r = mid - k * position (in ticks).
-    double skewed = static_cast<double>(mid) - cfg_.inv_skew * static_cast<double>(pos.net);
+    // Inventory skew: r = mid - k * position, doubled (half-ticks).
+    double skewed2 = static_cast<double>(mid2) - 2.0 * cfg_.inv_skew * static_cast<double>(pos.net);
 
-    Price target_bid = static_cast<Price>(std::floor(skewed - cfg_.half_spread));
-    Price target_ask = static_cast<Price>(std::ceil (skewed + cfg_.half_spread));
+    Price target_bid = static_cast<Price>(std::floor((skewed2 - 2.0 * cfg_.half_spread) / 2.0));
+    Price target_ask = static_cast<Price>(std::ceil ((skewed2 + 2.0 * cfg_.half_spread) / 2.0));
 
     // Stay inside the visible book (don't cross).
     target_bid = std::min(target_bid, book.best_ask() - 1);

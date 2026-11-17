@@ -23,6 +23,11 @@ Price OrderBook::mid() const {
     return (best_bid() + best_ask()) / 2;
 }
 
+Price OrderBook::mid2() const {
+    if (!two_sided() || crossed()) return kInvalidPrice;
+    return best_bid() + best_ask();
+}
+
 Price OrderBook::spread() const {
     if (!two_sided()) return kInvalidPrice;
     return best_ask() - best_bid();
