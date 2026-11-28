@@ -7,6 +7,9 @@ and the shadow test of the execution models.
     python3 tools/l3_study.py validate     # results/l3/reconstruction.csv
     python3 tools/l3_study.py cancelpos    # results/l3/cancel_position_<product>.csv (January only)
     python3 tools/l3_study.py shadow       # results/l3/shadow_summary.csv (+ order rows for two days in l3_derived/)
+    python3 tools/l3_study.py quote EXP    # EXP = calib | open | latency | closed -> results/l3/quote_<EXP>.csv
+
+The quoting experiments are fixed in results/l3/PREREG.md.
 
 Every command exports one contract-day of MBO at a time (tools/mbo_export.py) into a work folder
 outside the repo, runs build/l3_replay on it and deletes the export. Days and contracts are the
@@ -38,6 +41,44 @@ WINDOWS = {"main": (12, 20), "tokyo": (0, 6)}
 HOUR = 3600 * 10**9
 SHADOW_EVERY = 10                       # every 10th order joining the best is shadowed
 ORDER_ROW_DAYS = {"2024-01-10", "2024-08-05"}  # order-level shadow rows kept for these days
+
+
+RHOS = [1, 2, 4, 8, 16, 32, 64, 128, 256]
+L1 = ["touch", "through", "queue-behind", "queue-proportional"]
+LAT = dict(feed_ns=0, entry_ns=100_000, cancel_ns=100_000, fill_ns=100_000)
+CLOSED_GRID = ([dict(family="fixed", h=h) for h in (0.5, 1.5)]
+               + [dict(family="inventory", h=h, skew=k) for h in (0.5, 1.5) for k in (0.1, 0.3)]
+               + [dict(family="micro", micro=1, h=h, skew=k) for h in (0.5, 1.5) for k in (0.1, 0.3)]
+               + [dict(family="queue", micro=1, h=0.5, skew=0.3, toxic=t, sticky=2) for t in (0.2, 0.33)])
+
+
+def rho(product):
+    for r in csv.DictReader(open(OUT / "l2_age_rho.csv")):
+        if r["product"] == product:
+            return r["rho"]
+    raise SystemExit("run `quote calib` first")
+
+
+def quote_configs(exp, product):
+    """List of (config label, key=value settings) for one experiment and product."""
+    if exp == "calib":
+        models = ["queue-behind", "queue-proportional", *[f"l2-age:{r}" for r in RHOS], "l3"]
+        return [("join", dict(LAT, loop="open", family="fixed", h=0.5, models=",".join(models)))]
+    age = f"l2-age:{rho(product)}"
+    if exp == "open":
+        models = ",".join(L1 + ["l2-uniform", "l2-prob", age, "l3"])
+        return [(f"h{h}", dict(LAT, loop="open", family="fixed", h=h, models=models)) for h in (0.5, 1.5)]
+    if exp == "latency":
+        out = []
+        for e in (10_000, 100_000, 1_000_000, 10_000_000):
+            for f in (0, 1_000_000):
+                out.append((f"entry{e}_feed{f}", dict(LAT, loop="open", family="fixed", h=0.5, entry_ns=e,
+                                                      cancel_ns=e, feed_ns=f, models=f"queue-proportional,{age},l3")))
+        return out
+    if exp == "closed":
+        models = f"touch,queue-proportional,{age},l3"
+        return [(f"c{i:02d}", dict(LAT, loop="closed", models=models, **c)) for i, c in enumerate(CLOSED_GRID)]
+    raise SystemExit(f"unknown experiment {exp}")
 
 
 def split(d):
@@ -89,6 +130,14 @@ def job(task, d, product, windows, wid):
         elif task == "cancelpos":
             counts = run("cancelpos", bin_, tick, *window(day, "main")).strip().split(",")
             rows.append(dict(base, **{f"b{i:02d}": int(c) for i, c in enumerate(counts)}))
+        elif task.startswith("quote:"):
+            exp = task.split(":")[1]
+            for label, cfg in quote_configs(exp, product):
+                summ = work / "q.csv"
+                kv = dict(cfg, mbo=bin_, tick=tick, cdf=OUT / f"cancel_position_{product.lower()}.csv", out=summ)
+                kv["w0"], kv["w1"] = window(day, "main")
+                run("quote", *[f"{k}={v}" for k, v in kv.items()])
+                rows += [dict(base, config=label, **r) for r in csv.DictReader(open(summ))]
         elif task == "shadow":
             summ = work / "summary.csv"
             args = ["shadow", bin_, tick, *window(day, "main"), SHADOW_EVERY,
@@ -112,18 +161,20 @@ def write(path, rows):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("task", choices=["validate", "cancelpos", "shadow"])
+    ap.add_argument("task", choices=["validate", "cancelpos", "shadow", "quote"])
+    ap.add_argument("exp", nargs="?", default="")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--jobs", type=int, default=4)
     a = ap.parse_args()
     todo = days()
-    if a.task == "cancelpos":
+    task = f"quote:{a.exp}" if a.task == "quote" else a.task
+    if a.task == "cancelpos" or a.exp == "calib":
         todo = [t for t in todo if split(t[0][0]) == "train"]
     todo = todo[: a.limit or None]
     OUT.mkdir(parents=True, exist_ok=True)
     rows = []
     with ProcessPoolExecutor(a.jobs) as ex:
-        futs = [ex.submit(job, a.task, d, p, w, i % a.jobs + 100 * (i // a.jobs)) for i, ((d, p), w) in enumerate(todo)]
+        futs = [ex.submit(job, task, d, p, w, i % a.jobs + 100 * (i // a.jobs)) for i, ((d, p), w) in enumerate(todo)]
         for i, f in enumerate(futs):
             got = f.result()
             rows += got
@@ -132,6 +183,21 @@ def main():
         write(OUT / "reconstruction.csv", rows)
     elif a.task == "shadow":
         write(OUT / "shadow_summary.csv", rows)
+    elif a.task == "quote":
+        write(OUT / f"quote_{a.exp}.csv", rows)
+        if a.exp == "calib":
+            # rho: smallest mean absolute queue-ahead error against L3, pooled over train days.
+            best = []
+            for prod in ("6E", "6J"):
+                err = {}
+                for r in rows:
+                    if r["product"] == prod and r["model"].startswith("l2-age:") and r["ahead_n"] not in ("", "0"):
+                        e = err.setdefault(r["model"][7:], [0.0, 0])
+                        e[0] += float(r["ahead_mae"]) * int(r["ahead_n"])
+                        e[1] += int(r["ahead_n"])
+                rho_best = min(err, key=lambda k: err[k][0] / err[k][1])
+                best.append(dict(product=prod, rho=rho_best, ahead_mae=round(err[rho_best][0] / err[rho_best][1], 4)))
+            write(OUT / "l2_age_rho.csv", best)
     else:
         for prod in ("6E", "6J"):
             b = [sum(r[f"b{i:02d}"] for r in rows if r["product"] == prod) for i in range(20)]

@@ -37,7 +37,7 @@ add_executable(run_backtest apps/run_backtest.cpp)
 target_link_libraries(run_backtest PRIVATE mm_engine_core)
 
 # --- Order-level replay -----------------------------------------------------
-add_executable(l3_replay apps/l3_replay.cpp)
+add_executable(l3_replay apps/l3_replay.cpp apps/l3_quote.cpp)
 target_link_libraries(l3_replay PRIVATE mm_engine_core)
 
 # --- Tests ------------------------------------------------------------------

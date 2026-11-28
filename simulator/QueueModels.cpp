@@ -169,7 +169,14 @@ void L2ProbModel::on_record(const MboRec& m, const L3Book& book, const L3Order*)
                 r.printed -= explained;
                 Qty c = d - explained;
                 double queue = static_cast<double>(r.level - explained);
-                if (c > 0 && queue > 0) r.ahead -= static_cast<double>(c) * cdf_.at(r.ahead / queue);
+                if (c > 0 && queue > 0) {
+                    double share = cdf_.at(r.ahead / queue);
+                    if (rho_ > 0) {
+                        double b = std::max(0.0, queue - r.ahead);
+                        share = r.ahead + rho_ * b > 0 ? r.ahead / (r.ahead + rho_ * b) : 1.0;
+                    }
+                    r.ahead -= static_cast<double>(c) * share;
+                }
             }
             r.level = lv;
             r.ahead = std::clamp(r.ahead, 0.0, static_cast<double>(lv));

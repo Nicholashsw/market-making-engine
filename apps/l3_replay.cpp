@@ -38,6 +38,8 @@
 
 using namespace lmm;
 
+namespace lmm { int quote_main(int argc, char** argv); }
+
 namespace {
 
 void print_stats(const L3Stats& s, std::size_t live, double secs) {
@@ -312,6 +314,7 @@ int main(int argc, char** argv) {
         if (mode == "validate") return validate(argc, argv);
         if (mode == "cancelpos") return cancelpos(argc, argv);
         if (mode == "shadow") return shadow(argc, argv);
+        if (mode == "quote") return quote_main(argc, argv);
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << '\n';
         return 1;

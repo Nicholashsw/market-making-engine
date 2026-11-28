@@ -14,6 +14,11 @@
 //                cancellation, of which a share F(z) is taken to be ahead of the order, where
 //                z = ahead / queue and F is the distribution of cancel positions measured from
 //                L3 data on calibration days (F(z) = z is the old proportional rule).
+//   L2 age       as L2ProbModel, but a cancellation is split by age instead of position: younger
+//                orders cancel more, and everything behind the order joined after it, so a share
+//                a / (a + rho * b) is taken to be ahead (a ahead, b behind). rho = 1 is the
+//                proportional rule; rho -> infinity takes cancels from behind first (queue-behind).
+//                rho is fitted on calibration days against L3 queue positions.
 //   L3Model      the order gets a priority key in the reconstructed FIFO queue: everything
 //                resting at its price when it arrives is ahead, everything added later behind.
 //                It fills when a historical fill hits an order behind it at its price, when a
@@ -95,8 +100,8 @@ struct CancelCdf {
 
 class L2ProbModel : public ExecModel {
 public:
-    explicit L2ProbModel(CancelCdf cdf) : cdf_(std::move(cdf)) {}
-    const char* name() const override { return "l2-prob"; }
+    explicit L2ProbModel(CancelCdf cdf, double rho = 0) : cdf_(std::move(cdf)), rho_(rho) {}
+    const char* name() const override { return rho_ > 0 ? "l2-age" : "l2-prob"; }
     void submit(const SimOrder& o, Timestamp ts, L3Book& book) override;
     bool cancel(OrderId id) override;
     void on_record(const MboRec& r, const L3Book& book, const L3Order* filled) override;
@@ -107,6 +112,7 @@ private:
     struct R { SimOrder o; Qty leaves; double ahead; Qty level; Qty printed; Timestamp ts; };
     void fill(R& r, Qty q, Timestamp ts);
     CancelCdf cdf_;
+    double rho_;
     std::vector<R> rest_;
 };
 
