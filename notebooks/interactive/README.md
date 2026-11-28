@@ -106,11 +106,11 @@ Not validated: the hypothetical order in 02 has no market impact; one slice per 
 `l3-research` simulator. No latency or fee results exist in the repo for the ES engine, so 03
 says so and only offers a fee slider (arithmetic on committed contract counts).
 
-- Fill reasons (04, from the `reason` column of the order-level exports). In all three runs,
-  fills where the queue ahead cleared lose 0.5 to 0.8 ticks of mid within a second, and fills
-  from a crossing order or a stale quote are flat or positive. Being filled at the back of a
-  queue that is being eaten is the adversely selected case. Markouts are against the mid at the
-  fill, so the half spread is left out; the runs are counterfactual.
+- Fill reasons (04, `reason` column of the order-level exports; three 10-minute slices). Queue
+  fills earn about half a tick at the fill and lose about as much of mid within a second, so
+  they come out near zero all in (−0.01 to −0.08 ticks). Crossing and stale-quote fills pay
+  the spread, and they lose all in (−0.13 to −0.57) even though their mid-only markout is
+  positive. Counterfactual runs.
 
 ## Visualisation choices
 

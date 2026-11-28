@@ -168,38 +168,58 @@ def _(COL, contract, fills, mo, np, plt):
     _names = {"q": "queue reached us", "c": "opposite order crossed our price", "m": "taker: quote stale on arrival",
               "t": "traded through our price", "p": "print used up the estimated queue"}
     _f = fills[fills.reason.isin(list(_names)) & fills.model.isin(["l3", "l2-age"])].copy()
-    _f["mk1s"] = np.where(_f.side.str.upper().str[0] == "B", 1, -1) * (_f.mid2_1s - _f.mid2) / 2
+    _sg = np.where(_f.side.str.upper().str[0] == "B", 1, -1)
+    _f["mk1s"] = _sg * (_f.mid2_1s - _f.mid2) / 2          # mid at fill -> mid 1 s later
+    _f["edge0"] = _sg * (_f.mid2 / 2 - _f.px)               # half spread earned (+) or paid (-) at the fill
+    _f["allin1s"] = _sg * (_f.mid2_1s / 2 - _f.px)          # fill price -> mid 1 s later = edge0 + mk1s
     _g = (_f.groupby(["model", "reason"])
-            .agg(fills=("mk1s", "size"), markout_1s_ticks=("mk1s", "mean")).round(3).reset_index())
+            .agg(fills=("mk1s", "size"), edge_at_fill_ticks=("edge0", "mean"),
+                 mid_markout_1s_ticks=("mk1s", "mean"), all_in_1s_ticks=("allin1s", "mean"))
+            .round(3).reset_index())
     _g["why"] = _g.reason.map(_names)
-    _fig, _ax = plt.subplots(figsize=(8, 3))
-    for _i, _m in enumerate(["l3", "l2-age"]):
-        _r = _g[_g.model == _m]
-        _ax.barh([f"{_m}: {w}" for w in _r.why], _r.markout_1s_ticks, color=COL.get(_m, "#555555"))
+    _r = _g[_g.model == "l3"].reset_index(drop=True)
+    _fig, _ax = plt.subplots(figsize=(8.5, 3))
+    _y = np.arange(len(_r))
+    for _k, (_c, _lab, _col) in enumerate([("edge_at_fill_ticks", "half spread earned at the fill", "#9bbbe0"),
+                                           ("mid_markout_1s_ticks", "mid move over the next 1 s", "#f2a37a"),
+                                           ("all_in_1s_ticks", "all in: fill price to mid 1 s later", "#191919")]):
+        _ax.barh(_y + (_k - 1) * 0.27, _r[_c], height=0.26, color=_col, label=_lab)
+    _ax.set_yticks(_y, _r.why)
     _ax.axvline(0, color="#999999", lw=0.8)
-    _ax.set_xlabel("mean 1 s markout per fill (ticks; negative = adverse selection)")
-    _ax.set_title(f"{contract}: why each fill happened, and what the price did next", loc="left", fontsize=10)
+    _ax.set_xlabel("ticks per fill, order-level model (l3)")
+    _ax.legend(frameon=False, fontsize=8, loc="lower right")
+    _ax.set_title(f"{contract}: why each fill happened, and what it was worth", loc="left", fontsize=10)
     _fig.tight_layout()
     mo.vstack([
         mo.md("""
     ## Why each fill happened
 
-    The L3 simulator records a reason for every fill. The first guess is that being filled
-    because the queue ahead of you cleared is the safe, ordinary case, and that fills from a
-    crossing order or a stale quote are where you get picked off. In all three exported runs it
-    is the other way round. Queue fills lose 0.5 to 0.8 ticks of mid within a second, and
-    crossing and taker fills are flat or positive. The queue ahead of you only clears when
-    aggressive orders keep hitting your price, and a run of aggressive orders in one direction is
-    the information that moves the price next. So you get filled just before the level breaks.
-    That is adverse selection on passive fills.
+    The L3 simulator records a reason for every fill. Each fill's value splits into two parts:
+    the half spread earned or paid at the fill (fill price against the mid), and how far the mid
+    moves over the next second. Their sum is the all-in markout.
 
-    Two cautions. The markout is measured against the mid at the fill, so it leaves out the half
-    spread a passive fill earns and a taker fill pays. And these are counterfactual: no market
-    impact, and implied and hidden liquidity are not in MBO. The touch, through and queue rules
-    report no reason.
+    In all three exported runs (three 10-minute slices):
+
+    - **Queue fills** (the queue ahead of us cleared) earn about half a tick at the fill and lose
+      about as much within a second. The all-in result is close to zero. The queue only clears
+      when aggressive orders keep hitting our price, and that one-way flow moves the price next,
+      so adverse selection takes back the spread.
+    - **Crossing and stale-quote (taker) fills** pay the spread at the fill. The mid then moves
+      their way or stays put, never by as much as they paid, so they lose all in. Measured
+      against the mid alone they look profitable, which is why a mid-only markout misleads for
+      taker fills.
+    - **Traded-through fills** earn the half spread, but the price keeps going through our level,
+      so they lose all in as well.
+
+    Over a whole day, these are the fills the L3 study (market-making-engine PR #2,
+    `docs/RESEARCH_LOG.md` entry 9) finds unprofitable when quoting at the best. No strategy
+    family survives member fees on its test set there.
+
+    These are counterfactual: no market impact, and implied and hidden liquidity are not in MBO.
+    The touch, through and queue rules report no reason.
     """),
         _fig,
-        mo.ui.table(_g[["model", "why", "fills", "markout_1s_ticks"]], selection=None, pagination=False,
+        mo.ui.table(_g[["model", "why", "fills", "edge_at_fill_ticks", "mid_markout_1s_ticks", "all_in_1s_ticks"]], selection=None, pagination=False,
                     show_column_summaries=False),
     ])
     return
