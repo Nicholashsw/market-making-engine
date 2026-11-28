@@ -126,6 +126,8 @@ public:
     void on_record(const MboRec& r, const L3Book& book, const L3Order* filled) override;
     std::optional<Qty> ahead(OrderId id, const L3Book& book) const override;
     bool live(OrderId id) const override;
+    // Priority key of a live order (for queue rank and size behind); 0 if not live.
+    std::uint64_t key(OrderId id) const;
 
 private:
     struct R { SimOrder o; Qty leaves; std::uint64_t key; };

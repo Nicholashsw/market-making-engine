@@ -49,7 +49,10 @@ LAT = dict(feed_ns=0, entry_ns=100_000, cancel_ns=100_000, fill_ns=100_000)
 CLOSED_GRID = ([dict(family="fixed", h=h) for h in (0.5, 1.5)]
                + [dict(family="inventory", h=h, skew=k) for h in (0.5, 1.5) for k in (0.1, 0.3)]
                + [dict(family="micro", micro=1, h=h, skew=k) for h in (0.5, 1.5) for k in (0.1, 0.3)]
-               + [dict(family="queue", micro=1, h=0.5, skew=0.3, toxic=t, sticky=2) for t in (0.2, 0.33)])
+               + [dict(family="queue", micro=1, h=0.5, skew=0.3, toxic=t, sticky=2) for t in (0.2, 0.33)]
+               # Replication of the published 6E/6J study's quoting (data/6e.ini on fx-study): not a
+               # candidate strategy, never selected; amendment 1 of results/l3/PREREG.md.
+               + [dict(family="replication", h=2, skew=0.05, size=10, maxpos=200)])
 
 
 def rho(product):

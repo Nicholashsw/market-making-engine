@@ -73,3 +73,14 @@ test after member fees under L3 with p below the Bonferroni line on test.
    net P&L is negative once realistic costs are applied.
 4. Higher latency lowers fills at the best and worsens markouts (orders arrive later in the queue
    and cancels arrive late).
+
+## Amendments
+
+1. 28 Nov 2026, before the closed-loop runs started: one configuration added to experiment C,
+   `replication` (h 2, skew 0.05, 10 contracts per quote, position limit 200): the quoting of
+   the published 6E/6J study (`data/6e.ini` on branch `fx-study`) re-run under every execution
+   model. It answers how much the original fill rules misstated that strategy. It is not a
+   candidate and is not part of the selection or the 8 tests.
+2. 28 Nov 2026, before any quoting result: the rho grid of the l2-age calibration was extended
+   from 1-256 to 1-4096 because the first January fit for 6E chose 256, the edge of the grid.
+   The fit is on train days only and scores queue positions, not P&L.

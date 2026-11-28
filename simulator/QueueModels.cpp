@@ -252,6 +252,12 @@ std::optional<Qty> L3Model::ahead(OrderId id, const L3Book& book) const {
     return std::nullopt;
 }
 
+std::uint64_t L3Model::key(OrderId id) const {
+    for (const auto& r : rest_)
+        if (r.o.id == id) return r.key;
+    return 0;
+}
+
 bool L3Model::live(OrderId id) const {
     return std::any_of(rest_.begin(), rest_.end(), [id](const R& r) { return r.o.id == id; });
 }

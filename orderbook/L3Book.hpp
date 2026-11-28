@@ -26,6 +26,7 @@
 #include <cstdint>
 #include <list>
 #include <map>
+#include <tuple>
 #include <unordered_map>
 #include <vector>
 
@@ -83,10 +84,14 @@ public:
     const L3Level* level(Side s, Price px) const;
     // Displayed size of the n best levels on a side, best first (0 when fewer levels exist).
     std::vector<std::pair<Price, Qty>> top(Side s, std::size_t n) const;
+    // Same, with the number of orders at each level.
+    std::vector<std::tuple<Price, Qty, std::size_t>> depth(Side s, std::size_t n) const;
     // Queue a new order at (s, px) with priority `key` would wait behind (visible size).
     Qty  ahead_of(Side s, Price px, std::uint64_t key) const;
     // Size behind such an order.
     Qty  behind_of(Side s, Price px, std::uint64_t key) const;
+    // Number of orders ahead of such an order (its rank in the queue, 0 = first).
+    std::size_t orders_ahead(Side s, Price px, std::uint64_t key) const;
 
     // A key for a hypothetical order arriving now: behind everything already resting and
     // ahead of everything added later.

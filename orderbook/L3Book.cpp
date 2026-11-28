@@ -168,6 +168,26 @@ Qty L3Book::behind_of(Side s, Price px, std::uint64_t key) const {
     return b;
 }
 
+std::size_t L3Book::orders_ahead(Side s, Price px, std::uint64_t key) const {
+    auto* l = level(s, px);
+    if (!l) return 0;
+    std::size_t n = 0;
+    for (const auto& x : l->q) {
+        if (x.key >= key) break;
+        n += x.visible() > 0;
+    }
+    return n;
+}
+
+std::vector<std::tuple<Price, Qty, std::size_t>> L3Book::depth(Side s, std::size_t n) const {
+    std::vector<std::tuple<Price, Qty, std::size_t>> out;
+    if (s == Side::Buy)
+        for (auto it = bids_.rbegin(); it != bids_.rend() && out.size() < n; ++it) out.emplace_back(it->first, it->second.total, it->second.q.size());
+    else
+        for (auto it = asks_.begin(); it != asks_.end() && out.size() < n; ++it) out.emplace_back(it->first, it->second.total, it->second.q.size());
+    return out;
+}
+
 const L3Order* L3Book::find(std::uint64_t oid) const {
     auto it = index_.find(oid);
     return it == index_.end() ? nullptr : &*it->second;

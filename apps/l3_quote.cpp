@@ -19,6 +19,10 @@
 //
 // Keys: mbo tick w0 w1 cdf loop models family h skew micro toxic sticky size maxpos
 //       feed_ns entry_ns cancel_ns fill_ns out [fills_out]
+//       [events_out ev_t0 ev_t1 symbol fee_usd]: one row per exchange event (ts_event in
+//       [ev_t0, ev_t1)) and model, with the record that ended the event, the top five levels,
+//       the strategy's live quotes as that model sees them (queue ahead and behind, rank, join
+//       time, size left) and the model's inventory, cash and P&L. For the replay notebooks.
 
 #include "../market_data/MboFile.hpp"
 #include "../orderbook/L3Book.hpp"
@@ -27,6 +31,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -71,7 +76,7 @@ struct Acct {
     double ahead_abs = 0, ahead_err = 0; std::uint64_t ahead_n = 0;
 };
 
-struct LiveOrder { OrderId id = 0; Price px = 0; Qty leaves = 0; bool live = false; };
+struct LiveOrder { OrderId id = 0; Price px = 0; Qty leaves = 0; bool live = false; Timestamp t_join = 0; };
 
 struct Strat {
     Qty pos = 0;
@@ -164,7 +169,7 @@ int quote_main(int argc, char** argv) {
         SimOrder o{next_id++, side, px, qp.size};
         acts.push(Act{now + entry_ns, seq++, open ? -1 : s, false, o});
         auto& lo = side == Side::Buy ? strat[s].bid : strat[s].ask;
-        lo = LiveOrder{o.id, px, qp.size, true};
+        lo = LiveOrder{o.id, px, qp.size, true, now + entry_ns};
         ++strat[s].orders;
         submitted.push_back(o.id);
         order_side[o.id] = side;
@@ -213,6 +218,61 @@ int quote_main(int argc, char** argv) {
             a.pos = 0;
         }
         while (!acts.empty()) acts.pop();
+    };
+
+    std::ofstream ev;
+    Timestamp ev0 = 0, ev1 = 0;
+    const double fee_usd = std::stod(get("fee_usd", "0.351"));
+    const double tick_usd = std::stod(get("tick_usd", "6.25"));
+    const std::string symbol = get("symbol", "?");
+    if (kv.count("events_out")) {
+        ev.open(kv["events_out"]);
+        ev << std::setprecision(15);
+        ev0 = std::stoll(get("ev_t0")); ev1 = std::stoll(get("ev_t1"));
+        ev << "instrument,ts_ns,ts_recv,mbo_action,mbo_side,mbo_order_id,mbo_px,mbo_size,mid";
+        for (const char* sd : {"bid", "ask"})
+            for (int i = 1; i <= 5; ++i) ev << ',' << sd << i << "_px," << sd << i << "_sz," << sd << i << "_n";
+        ev << ",model";
+        for (const char* sd : {"qbid", "qask"})
+            ev << ',' << sd << "_id," << sd << "_px," << sd << "_left," << sd << "_ahead," << sd << "_behind," << sd << "_rank," << sd << "_joined_ns";
+        ev << ",inventory,cash_ticks,gross_pnl_usd,contracts,fees_usd,net_pnl_usd\n";
+    }
+    auto write_events = [&](const MboRec& r) {
+        std::int64_t m2 = mid2();
+        auto bids = book.depth(Side::Buy, 5), asks = book.depth(Side::Sell, 5);
+        for (int k = 0; k < M; ++k) {
+            ev << symbol << ',' << r.ts_event << ',' << r.ts_recv << ',' << r.action << ',' << r.side << ',' << r.order_id << ','
+               << (r.price == kUndefPrice ? std::string() : std::to_string(book.to_ticks(r.price))) << ',' << r.size << ','
+               << (m2 == kNone ? std::string() : std::to_string(m2 / 2.0));
+            for (auto* lv : {&bids, &asks})
+                for (std::size_t i = 0; i < 5; ++i) {
+                    if (i < lv->size()) ev << ',' << std::get<0>((*lv)[i]) << ',' << std::get<1>((*lv)[i]) << ',' << std::get<2>((*lv)[i]);
+                    else ev << ",,,";
+                }
+            ev << ',' << names[k];
+            const Strat& st = strat[open ? 0 : k];
+            for (const LiveOrder* lo : {&st.bid, &st.ask}) {
+                if (!models[k]->live(lo->id)) { ev << ",,,,,,,"; continue; }
+                Side sd = lo == &st.bid ? Side::Buy : Side::Sell;
+                auto a = models[k]->ahead(lo->id, book);
+                auto it = acct[k].by_order.find(lo->id);
+                Qty left = qp.size - (it == acct[k].by_order.end() ? 0 : it->second.first);
+                std::string behind, rank;
+                if (names[k] == "l3") {
+                    auto key = static_cast<L3Model*>(models[k].get())->key(lo->id);
+                    behind = std::to_string(book.behind_of(sd, lo->px, key));
+                    rank = std::to_string(book.orders_ahead(sd, lo->px, key));
+                } else if (a) {
+                    behind = std::to_string(std::max<Qty>(0, book.level_total(sd, lo->px) - *a));
+                }
+                ev << ',' << lo->id << ',' << lo->px << ',' << left << ',' << (a ? std::to_string(*a) : std::string()) << ','
+                   << behind << ',' << rank << ',' << lo->t_join;
+            }
+            const auto& a = acct[k];
+            double gross = m2 == kNone ? std::nan("") : (a.cash + static_cast<double>(a.pos) * m2 / 2.0) * tick_usd;
+            double fees = fee_usd * static_cast<double>(a.contracts);
+            ev << ',' << a.pos << ',' << a.cash << ',' << gross << ',' << a.contracts << ',' << fees << ',' << gross - fees << '\n';
+        }
     };
 
     for (const auto& r : recs) {
@@ -266,6 +326,7 @@ int quote_main(int argc, char** argv) {
             }
             models[k]->fills.clear();
         }
+        if (ev.is_open() && (r.flags & kFlagLast) && te >= ev0 && te < ev1) write_events(r);
         if (ended) continue;
         const Timestamp now = static_cast<Timestamp>(r.ts_recv) + feed_ns;
         while (!notes.empty() && notes.top().t <= now) {
@@ -295,6 +356,7 @@ int quote_main(int argc, char** argv) {
 
     // --- Output ---------------------------------------------------------------------------
     std::ofstream out(get("out"));
+    out << std::setprecision(12);
     out << "model,loop,family,h,skew,micro,toxic,sticky,size,maxpos,feed_ns,entry_ns,cancel_ns,fill_ns,"
            "orders,cancels,fills,contracts,buys,sells,liq_contracts,pnl_mid_end_ticks,liq_cost_ticks,pnl_gross_ticks,"
            "max_drawdown_ticks,inv_mean_abs,inv_max_abs";
