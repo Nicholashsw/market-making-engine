@@ -211,6 +211,13 @@ def _(COL, contract, fills, mo, np, plt):
     - **Traded-through fills** earn the half spread, but the price keeps going through our level,
       so they lose all in as well.
 
+    The same split holds over the full sample. Across all 85 days, open loop, join the best, the
+    1 s all-in markout is −0.019 ticks for 6E queue fills (550 thousand of 794 thousand
+    contracts), −0.147 for crossing, −0.172 for stale-quote and −0.769 for traded-through fills.
+    6J gives −0.031, −0.168, −0.219 and −0.319 (`results/l3/tables/open_loop_by_model.csv` in
+    PR #2). True queue fills are close to fair. The loss sits in stale quotes, and even queue
+    fills earn less than a member fee.
+
     Over a whole day, these are the fills the L3 study (market-making-engine PR #2,
     `docs/RESEARCH_LOG.md` entry 9) finds unprofitable when quoting at the best. No strategy
     family survives member fees on its test set there.
