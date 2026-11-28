@@ -185,3 +185,30 @@ its extra fills are the ones where the price did not move through.
 
 **Belief now.** Passive fills at the best of a liquid FX future lose money before fees for a slow,
 uninformed quoter. Any edge must come from choosing when to be in the queue, not from being in it.
+
+---
+
+## 8. Latency
+
+**Belief before (pre-registered prediction 4).** Slower order entry lowers fills at the best and
+worsens markouts.
+
+**Intuition.** When the best price moves, the quoter that arrives first at the new price is first
+in its queue. Arriving later puts you behind more volume, and a slow cancel leaves a stale quote
+out to be hit by someone who has already seen the price move.
+
+**Test.** Open loop, join the best, 1 contract, L3 model plus queue-proportional and l2-age; order
+entry and cancel latency 10 us, 100 us, 1 ms, 10 ms; extra feed delay 0 or 1 ms (`latency.csv`).
+
+**Result (validated, direction as predicted).** Under L3 in 6E the share of orders filled falls
+from 26.5% (10 us) to 25.4% (100 us), 24.0% (1 ms) and 23.1% (10 ms), and the 100 ms markout
+worsens from -0.062 to -0.076, -0.103 and -0.137 ticks (6J: -0.063, -0.086, -0.120, -0.159). One
+millisecond of extra feed delay costs about as much as one millisecond of entry latency. At every
+latency the markout is negative.
+
+**Belief now.** Speed is worth something measurable (the 6E markout goes from -0.062 to -0.137 ticks
+per fill between 10 us and 10 ms), but it does not turn join-the-best into a profitable rule on its own. The model
+differences are small next to the latency effect, because all models see the same delayed orders.
+
+**Limitation.** Latency is a fixed delay; real latency has jitter and queueing at the gateway,
+and the fastest firms also see the exchange feed earlier than Databento's capture point.
