@@ -53,6 +53,7 @@ add_executable(unit_tests
     tests/test_config.cpp
     tests/test_feed_reader.cpp
     tests/test_backtest.cpp
+    tests/test_l3.cpp
 )
 target_include_directories(unit_tests PRIVATE third_party)
 target_link_libraries(unit_tests PRIVATE mm_engine_core)

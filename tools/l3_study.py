@@ -43,7 +43,7 @@ SHADOW_EVERY = 10                       # every 10th order joining the best is s
 ORDER_ROW_DAYS = {"2024-01-10", "2024-08-05"}  # order-level shadow rows kept for these days
 
 
-RHOS = [1, 2, 4, 8, 16, 32, 64, 128, 256]
+RHOS = [1, 2, 4, 8, 16, 32, 64, 128, 256, 1024, 4096]
 L1 = ["touch", "through", "queue-behind", "queue-proportional"]
 LAT = dict(feed_ns=0, entry_ns=100_000, cancel_ns=100_000, fill_ns=100_000)
 CLOSED_GRID = ([dict(family="fixed", h=h) for h in (0.5, 1.5)]
@@ -141,7 +141,7 @@ def job(task, d, product, windows, wid):
         elif task == "shadow":
             summ = work / "summary.csv"
             args = ["shadow", bin_, tick, *window(day, "main"), SHADOW_EVERY,
-                    OUT / f"cancel_position_{product.lower()}.csv", summ]
+                    OUT / f"cancel_position_{product.lower()}.csv", rho(product), summ]
             if d in ORDER_ROW_DAYS:
                 DERIVED.mkdir(parents=True, exist_ok=True)
                 args.append(DERIVED / f"shadow_orders_{product.lower()}_{day:%Y%m%d}.csv")

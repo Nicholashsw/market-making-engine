@@ -3,7 +3,7 @@
 //   l3_replay validate MBO.bin TICK_1E9 SYMBOL WIN_START_NS WIN_END_NS TOB_OUT TRADES_OUT
 //
 //   l3_replay cancelpos MBO.bin TICK_1E9 WIN_START_NS WIN_END_NS
-//   l3_replay shadow   MBO.bin TICK_1E9 WIN_START_NS WIN_END_NS EVERY CDF_CSV SUMMARY_OUT [ORDERS_OUT]
+//   l3_replay shadow   MBO.bin TICK_1E9 WIN_START_NS WIN_END_NS EVERY CDF_CSV RHO SUMMARY_OUT [ORDERS_OUT]
 //
 // validate: rebuilds the L3 book, prints the reconstruction counters as one JSON line and writes
 // the top of book and trades inside the window in the format of tools/mbo_feed.py, so the L1
@@ -17,7 +17,8 @@
 // execution model at the moment it arrives, as a hypothetical order of the same size and price.
 // The real order's fate (filled or not, when, how much) is known from the MBO stream, so each
 // model's prediction can be scored against what happened. The copy is cancelled in the models
-// when the real order is cancelled, loses priority, or the window ends. Writes one row per model
+// when the real order is cancelled, modified (other than the size-down after a partial fill),
+// loses priority, or the window ends. Writes one row per model
 // with fill agreement, false and missed fills, fill-time error and queue-ahead error.
 
 #include "../market_data/MboFile.hpp"
@@ -131,8 +132,8 @@ struct ModelScore {
 };
 
 int shadow(int argc, char** argv) {
-    if (argc != 9 && argc != 10) {
-        std::cerr << "usage: l3_replay shadow MBO.bin TICK WIN_START WIN_END EVERY CDF_CSV SUMMARY_OUT [ORDERS_OUT]\n";
+    if (argc != 10 && argc != 11) {
+        std::cerr << "usage: l3_replay shadow MBO.bin TICK WIN_START WIN_END EVERY CDF_CSV RHO SUMMARY_OUT [ORDERS_OUT]\n";
         return 2;
     }
     const auto w0 = std::strtoull(argv[4], nullptr, 10), w1 = std::strtoull(argv[5], nullptr, 10);
@@ -147,9 +148,10 @@ int shadow(int argc, char** argv) {
     models.push_back(std::make_unique<L1Model>(L1Rule::QueueProportional));
     models.push_back(std::make_unique<L2ProbModel>(CancelCdf{}));
     models.push_back(std::make_unique<L2ProbModel>(CancelCdf::load(argv[7])));
+    models.push_back(std::make_unique<L2ProbModel>(CancelCdf{}, std::stod(argv[8])));
     models.push_back(std::make_unique<L3Model>());
     const std::vector<std::string> names{"touch", "through", "queue-behind", "queue-proportional",
-                                         "l2-uniform", "l2-prob", "l3"};
+                                         "l2-uniform", "l2-prob", "l2-age", "l3"};
     const std::size_t M = models.size();
     auto* l3 = static_cast<L3Model*>(models.back().get());
 
@@ -161,8 +163,8 @@ int shadow(int argc, char** argv) {
     std::unordered_map<std::uint64_t, Sh> live;
     std::vector<ModelScore> score(M);
     std::ofstream orders;
-    if (argc == 10) {
-        orders.open(argv[9]);
+    if (argc == 11) {
+        orders.open(argv[10]);
         orders << "oid,side,px,qty,t0_ns,end_ns,censored,ahead0,real_qty,real_first_ns";
         for (auto& n : names) orders << ',' << n << "_qty," << n << "_first_ns";
         orders << '\n';
@@ -235,6 +237,13 @@ int shadow(int argc, char** argv) {
                 }
             }
         }
+        // A size change of the real order that is not the M after a partial fill: the copy would
+        // no longer be the same order, so it ends here.
+        bool voluntary_modify = false;
+        if (r.action == 'M' && live.count(r.order_id)) {
+            const L3Order* o = book.find(r.order_id);
+            voluntary_modify = o && o->pending == 0;
+        }
         const L3Order* filled = book.apply(r);
         // The real order's own outcome.
         auto it = live.find(r.order_id);
@@ -268,7 +277,7 @@ int shadow(int argc, char** argv) {
             }
             models[k]->fills.clear();
         }
-        if (end_now) finish(r.order_id, ts, false);
+        if (end_now || voluntary_modify) finish(r.order_id, ts, false);
         if (r.action == 'R') {
             std::vector<std::uint64_t> ids;
             for (auto& [id, s] : live) ids.push_back(id);
@@ -281,7 +290,7 @@ int shadow(int argc, char** argv) {
         for (auto id : ids) finish(id, last_ts, true);
     }
 
-    std::ofstream out(argv[8]);
+    std::ofstream out(argv[9]);
     out << "model,n,real_filled,model_filled,both,false_fill,missed,real_qty,model_qty,"
            "dt_us_median,dt_us_p10,dt_us_p90,dt_us_mean_abs,ahead_mae,ahead_bias,ahead_n\n";
     for (std::size_t k = 0; k < M; ++k) {
