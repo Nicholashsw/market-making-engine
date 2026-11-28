@@ -113,6 +113,33 @@ are now significant at the usual 5% level. 16 October under touch goes from US$3
   a Bonferroni bar of |t| > 4.55 over 47 tests. Details in
   [results/quoting/README.md](results/quoting/README.md).
 
+## Interactive notebooks
+
+Four marimo notebooks in [`notebooks/interactive/`](notebooks/interactive/README.md) on what the
+engine abstracts away. Two of them rebuild the order-by-order (L3) book from Databento MBO for
+short windows of CME euro and yen futures. The data is licensed and not in this repository, so without it
+they show screenshots.
+
+- `01_order_book_replay.py`: depth heatmap, the queue at each price as individual orders, the
+  message log, and worked cases of a partial fill and of a modify that loses its place.
+- `02_queue_position_and_fills.py`: place a hypothetical order and follow the contracts ahead
+  of it, order by order, beside the engine's two queue rules on the same events. The two rules
+  bracket the order-level count. Most of their error comes from time when our price is not the
+  best, where the engine's estimate stops updating.
+- `03_quoting_inventory_adverse_selection.py`: markouts, daily PnL, drawdowns and a PnL
+  attribution from the committed results, with the headline numbers asserted. A labelled
+  hypothetical toy shows inventory-skewed quoting.
+- `04_fill_models_replay.py`: the same events replayed under touch, through, both queue rules
+  and an order-level model, using exports from the order-level study (below). The fills are
+  counterfactual: no market impact, and implied and hidden liquidity are not in MBO.
+
+![A modify that increases size loses queue priority](docs/interactive/01_l3_priority_loss.png)
+
+![Contracts ahead of a hypothetical order: order level against the engine's rules](docs/interactive/02_queue_position_and_fills.png)
+
+The static, fully reproducible result notebooks for the order-level study are in
+[`notebooks/l3/`](notebooks/l3/); the ones here are for stepping through events by hand.
+
 ## How to run
 
 ```bash
