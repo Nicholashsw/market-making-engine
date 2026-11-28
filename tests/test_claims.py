@@ -480,7 +480,10 @@ def allowed(t):
 def coverage():
     covered, allow, missing = 0, [], []
     for d in [*DOCS, Q]:
+        l3 = re.search(r"<!-- L3 -->.*?<!-- /L3 -->", TEXT[d], re.S) if d == "README.md" else None
         for t in tokens(d):
+            if l3 and l3.start() <= t.start < l3.end():
+                continue   # the README's L3 section is checked by tests/test_l3_claims.py
             if (d, t.start) in COVERED:
                 covered += 1
             elif allowed(t):

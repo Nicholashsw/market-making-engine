@@ -212,3 +212,121 @@ differences are small next to the latency effect, because all models see the sam
 
 **Limitation.** Latency is a fixed delay; real latency has jitter and queueing at the gateway,
 and the fastest firms also see the exchange feed earlier than Databento's capture point.
+
+---
+
+## 9. Strategy families under realistic execution (closed loop)
+
+**Belief before (pre-registered prediction 3).** No family survives member fees on the test set;
+gross P&L, if positive, comes from the spread.
+
+**Economic intuition per family.**
+- *Fixed spread:* earn half the spread on each fill; the risk is being filled just before the price
+  moves (adverse selection).
+- *Inventory-adjusted:* the same, but lean the quotes against the position, so the position mean
+  reverts and less inventory risk is carried: fair = mid - k * position.
+- *Microprice:* the queue sizes predict the next move; fair = (bid * ask_size + ask * bid_size) /
+  (bid_size + ask_size). Example: bid 100 with 90 lots, offer 101 with 10 lots gives 100.9, so the
+  rule stops offering at 101, the quote most likely to be lifted just before the price goes up.
+- *Queue-aware with an adverse-selection filter:* microprice plus two controls, pull a quote whose
+  own side is outweighed (level-one share below a threshold) and keep an order near the front of its
+  queue rather than move it one tick, because priority is worth something.
+
+**Design.** 1 contract per quote, position limit 10, 100 us latencies, fills fed back into the
+quotes, every position closed at the touch at 20:00 UTC. Twelve configurations per product, chosen
+before the runs; one per family chosen on January by mean daily P&L after member fees under L3;
+February and March validate; July and August test once. Eight tests, Bonferroni line p < 0.00625.
+Files: `closed_by_config.csv` (every configuration, model and split), `closed_selected.csv`.
+
+**Result (validated: nothing survives).** Under L3 and member fees, test set:
+
+| Family (configuration chosen on January) | 6E mean per day (t) | 6J mean per day (t) |
+|---|---|---|
+| fixed, one tick behind the best | -US$636.72 (-1.410) | +US$737.63 (0.825) |
+| inventory, one tick behind, skew 0.1 | -US$313.50 (-2.141) | -US$251.88 (-1.162) |
+| microprice, one tick behind, skew 0.3 | -US$248.53 (-1.911) | -US$350.22 (-2.380) |
+| queue-aware, join, skew 0.3, toxic 0.2 | -US$1,233.73 (-3.675) | -US$6,680.60 (-2.983) |
+
+Only the 6E queue-aware result clears the Bonferroni line, and it is a loss. Every configuration
+that joins the best loses before any fee: the fixed join quote loses US$5,317.66 a day gross on
+January 6E days over 12,095.57 contracts a day (t -6.672), and its break-even cost is negative
+(-US$0.440 per contract per side): no fee level makes it pay. The microprice and toxic filters
+trade far less and lose less per day, but their gross P&L is still negative on every split.
+
+The one pattern that stays positive on every split is 6J quoted one tick behind the best: after
+member fees +US$231.18 (train), +US$251.54 (validation), +US$737.63 (test) a day, at 48.62 to
+177.70 contracts a day. The t-statistics are 0.786, 1.241 and 0.825: indistinguishable from zero.
+In 6E the same rule is +US$13.57, +US$261.78 and -US$636.72.
+
+**Why.** A quote at the best is filled when an aggressor clears the queue, which is the moment the
+price is about to move (entry 7). Waiting one tick behind means being filled only when the price
+has already come to you and often bounces, which is closer to a mean-reversion bet than market
+making, and it trades too rarely to measure.
+
+**Belief now.** A slow, small, fee-paying quoter cannot make markets profitably in 6E or 6J by any
+of these rules. The microprice signal is real (it cuts adverse selection) but too weak to pay for
+being at the best.
+
+**Confounders.** Fixed latency; no market impact; fees from the October 2024 schedule; the test
+period is the August 2024 yen carry unwind, a stressed regime, so test results mix a regime change
+with out-of-sample error.
+
+---
+
+## 10. Costs and break-even
+
+Member exchange fees (US$0.351 per contract per side including NFA) are small next to the
+adverse-selection loss of join-the-best quoting, so they do not decide the answer: gross P&L is
+already negative. Fees decide it only for the rules that are near zero gross: 6E one tick behind
+breaks even at US$0.546 per side on January and is negative on test, so even member rates leave
+nothing. Retail all-in costs (US$2.461 per side) turn every family negative on every split
+(`closed_by_config.csv`, columns `mean_all_in_retail_usd`). Exchange fees and all-in costs are
+kept apart in `FEES.md`; the all-in rows include estimated brokerage, not exchange data.
+
+---
+
+## 11. Why the original 6E/6J study failed
+
+**What it was.** The ES engine's settings (quotes 2 ticks from the mid, 10 lots, skew 0.05,
+position limit 200) run on 6E and 6J under the four L1 fill rules, mid rounded down and in
+half-ticks, January to March and July to August 2024, pre-registered (`results/PREREG.md`), results
+on the local branch `fx-study`, now copied to `results/fx_mm/`.
+
+**What it found.** No mean P&L test cleared Bonferroni. The only tests that did (4 of 80) were the
+6J slope of daily P&L on the day's price move with the rounded mid, for example -US$26.63 per tick
+(t -5.101) under touch (`tests.csv`). With the half-tick mid that slope is +US$6.59 (t 1.449) and
+nothing clears (`summary.csv`, `ols_on_move_main`).
+
+**Why it failed, now measured.**
+1. *Rounding the mid down* skewed every quote, so the book drifted into a position and P&L tracked
+   the day's move. That was the "significant" result, and it was an artefact.
+2. *Quotes behind the best are filled when the market comes to them.* Re-running the same quoting
+   under every fill model (configuration `replication`, never a selection candidate), the 1 s
+   markout is -0.75 ticks per contract under L3 in 6E and -0.30 in 6J (all days).
+3. *The fill rule changed the size of the loss but not its sign.* All days, member fees: 6E
+   -US$771.58 a day under L3, -US$1,404.19 under queue-proportional, -US$845.28 under touch; 6J
+   -US$583.87, -US$580.09 and -US$1,125.74. The old rules also overstated volume (6E 300.61
+   contracts a day under queue-proportional against 220.68 under L3).
+4. *There were no fees*; they make every number above worse.
+
+**Belief now.** The old study's conclusion (no reliable profit) stands, but for better reasons:
+it was not the regime or the events, it was quoting behind the best into adverse selection, plus a
+rounding artefact that made a directional effect look like a finding.
+
+---
+
+## 12. ES and the next experiment
+
+**ES order-level data.** Not bought. `tools/es_mbo_cost.py` prices (does not download) ESZ6 MBO
+for the 21 sessions of the ES study, as full UTC days (an order book needs the snapshot at 00:00
+UTC) and as the 13:30 to 20:00 window for comparison, plus a 1-session and a 3-session pilot. It
+needs the Databento API key, which this session does not have; the quote is the first step.
+Value: ES has queues of hundreds of contracts at the best and pro-rata-free FIFO, so it would show
+whether the fill-model errors measured here grow with queue length, on exactly the sessions where
+the touch rule produced the published +US$30,125 day.
+
+**Next highest-value experiment.** A pre-registered test of the one pattern that stayed positive
+(6J, one tick behind the best) on new 6J data, with the rule fixed now, because three positive
+splits with t below 1.3 are a hypothesis, not a result. Second: a few days of MBP-1 (which carries
+implied prices) to measure how often implied liquidity changes the best price the outright queue
+model assumes.

@@ -30,11 +30,11 @@ void erase_done(V& v) {
 
 bool fill_if_marketable(const SimOrder& o, Timestamp ts, const L3Book& book, std::vector<SimFill>& out) {
     if (o.side == Side::Buy && book.has_ask() && book.best_ask() <= o.px) {
-        out.push_back({o.id, ts, book.best_ask(), o.qty});
+        out.push_back({o.id, ts, book.best_ask(), o.qty, 'm'});
         return true;
     }
     if (o.side == Side::Sell && book.has_bid() && book.best_bid() >= o.px) {
-        out.push_back({o.id, ts, book.best_bid(), o.qty});
+        out.push_back({o.id, ts, book.best_bid(), o.qty, 'm'});
         return true;
     }
     return false;
@@ -140,11 +140,11 @@ bool L2ProbModel::cancel(OrderId id) {
     return false;
 }
 
-void L2ProbModel::fill(R& r, Qty q, Timestamp ts) {
+void L2ProbModel::fill(R& r, Qty q, Timestamp ts, char why) {
     q = std::min(q, r.leaves);
     if (q <= 0) return;
     r.leaves -= q;
-    fills.push_back({r.o.id, ts, r.o.px, q});
+    fills.push_back({r.o.id, ts, r.o.px, q, why});
 }
 
 void L2ProbModel::on_record(const MboRec& m, const L3Book& book, const L3Order*) {
@@ -157,9 +157,9 @@ void L2ProbModel::on_record(const MboRec& m, const L3Book& book, const L3Order*)
             if (passive_side(m) != s) continue;
             Price tp = book.to_ticks(m.price);
             Qty sz = m.size;
-            if (better(s, r.o.px, tp)) fill(r, r.leaves, ts);             // printed through our price
+            if (better(s, r.o.px, tp)) fill(r, r.leaves, ts, 't');        // printed through our price
             else if (tp == r.o.px) {
-                if (static_cast<double>(sz) > r.ahead) fill(r, static_cast<Qty>(std::ceil(sz - r.ahead)), ts);
+                if (static_cast<double>(sz) > r.ahead) fill(r, static_cast<Qty>(std::ceil(sz - r.ahead)), ts, 'p');
                 r.ahead = std::max(0.0, r.ahead - static_cast<double>(sz));
                 r.printed += sz;
             }
@@ -190,7 +190,7 @@ void L2ProbModel::on_record(const MboRec& m, const L3Book& book, const L3Order*)
             bool has = s == Side::Buy ? book.has_ask() : book.has_bid();
             if (!has) continue;
             Price opx = s == Side::Buy ? book.best_ask() : book.best_bid();
-            if (better(s, r.o.px, opx) || (opx == r.o.px && r.ahead <= 0)) fill(r, r.leaves, ts);
+            if (better(s, r.o.px, opx) || (opx == r.o.px && r.ahead <= 0)) fill(r, r.leaves, ts, 'c');
         }
     }
     erase_done(rest_);
@@ -221,11 +221,11 @@ bool L3Model::cancel(OrderId id) {
     return false;
 }
 
-void L3Model::fill(R& r, Qty q, Timestamp ts) {
+void L3Model::fill(R& r, Qty q, Timestamp ts, char why) {
     q = std::min(q, r.leaves);
     if (q <= 0) return;
     r.leaves -= q;
-    fills.push_back({r.o.id, ts, r.o.px, q});
+    fills.push_back({r.o.id, ts, r.o.px, q, why});
 }
 
 void L3Model::on_record(const MboRec& m, const L3Book& book, const L3Order* filled) {
@@ -235,8 +235,8 @@ void L3Model::on_record(const MboRec& m, const L3Book& book, const L3Order* fill
         for (auto& r : rest_) {
             if (r.o.side != filled->side) continue;
             // A fill behind us at our price, or at a worse price: the aggressor would have hit us.
-            if ((filled->px == r.o.px && filled->key > r.key) || better(r.o.side, r.o.px, filled->px))
-                fill(r, m.size, ts);
+            if (filled->px == r.o.px && filled->key > r.key) fill(r, m.size, ts, 'q');
+            else if (better(r.o.side, r.o.px, filled->px)) fill(r, m.size, ts, 't');
         }
     } else if ((m.action == 'A' || m.action == 'M') && m.price != kUndefPrice) {
         Price px = book.to_ticks(m.price);
@@ -245,7 +245,7 @@ void L3Model::on_record(const MboRec& m, const L3Book& book, const L3Order* fill
             if (r.o.side == s) continue;
             // An opposite order resting at a price that crosses ours would have traded with us.
             bool crosses = r.o.side == Side::Buy ? px <= r.o.px : px >= r.o.px;
-            if (crosses) fill(r, m.size, ts);
+            if (crosses) fill(r, m.size, ts, 'c');
         }
     }
     erase_done(rest_);

@@ -62,7 +62,7 @@ std::unique_ptr<ExecModel> make_model(const std::string& n, const std::string& c
 }
 
 struct FillRec {
-    Timestamp ts; Side side; Price px; Qty qty; std::int64_t mid2; std::int64_t mo[4];
+    Timestamp ts; Side side; Price px; Qty qty; std::int64_t mid2; std::int64_t mo[4]; char reason;
 };
 
 struct Acct {
@@ -229,7 +229,7 @@ int quote_main(int argc, char** argv) {
         ev.open(kv["events_out"]);
         ev << std::setprecision(15);
         ev0 = std::stoll(get("ev_t0")); ev1 = std::stoll(get("ev_t1"));
-        ev << "instrument,ts_ns,ts_recv,mbo_action,mbo_side,mbo_order_id,mbo_px,mbo_size,mid";
+        ev << "instrument,ts_ns,ts_recv,mbo_sequence,mbo_action,mbo_side,mbo_order_id,mbo_px,mbo_size,mid";
         for (const char* sd : {"bid", "ask"})
             for (int i = 1; i <= 5; ++i) ev << ',' << sd << i << "_px," << sd << i << "_sz," << sd << i << "_n";
         ev << ",model";
@@ -241,7 +241,7 @@ int quote_main(int argc, char** argv) {
         std::int64_t m2 = mid2();
         auto bids = book.depth(Side::Buy, 5), asks = book.depth(Side::Sell, 5);
         for (int k = 0; k < M; ++k) {
-            ev << symbol << ',' << r.ts_event << ',' << r.ts_recv << ',' << r.action << ',' << r.side << ',' << r.order_id << ','
+            ev << symbol << ',' << r.ts_event << ',' << r.ts_recv << ',' << r.sequence << ',' << r.action << ',' << r.side << ',' << r.order_id << ','
                << (r.price == kUndefPrice ? std::string() : std::to_string(book.to_ticks(r.price))) << ',' << r.size << ','
                << (m2 == kNone ? std::string() : std::to_string(m2 / 2.0));
             for (auto* lv : {&bids, &asks})
@@ -319,7 +319,7 @@ int quote_main(int argc, char** argv) {
                 auto& bo = a.by_order[f.id];
                 if (bo.first == 0) bo.second = f.ts;
                 bo.first += f.qty;
-                a.f.push_back(FillRec{f.ts, side, f.px, f.qty, mid2(), {kNone, kNone, kNone, kNone}});
+                a.f.push_back(FillRec{f.ts, side, f.px, f.qty, mid2(), {kNone, kNone, kNone, kNone}, f.reason});
                 for (int h = 0; h < 4; ++h) marks.push(Mark{f.ts + kHorizons[h], k, a.f.size() - 1, h});
                 a.inv_max = std::max(a.inv_max, std::llabs(a.pos));
                 if (!open) notes.push(Note{f.ts + fill_ns, seq++, k, f});
@@ -398,12 +398,12 @@ int quote_main(int argc, char** argv) {
     }
     if (kv.count("fills_out")) {
         std::ofstream fo(kv["fills_out"]);
-        fo << "model,ts_ns,side,px,qty,mid2";
+        fo << "model,ts_ns,side,px,qty,reason,mid2";
         for (auto h : kHorizonNames) fo << ",mid2_" << h;
         fo << '\n';
         for (int k = 0; k < M; ++k)
             for (auto& f : acct[k].f) {
-                fo << names[k] << ',' << f.ts << ',' << (f.side == Side::Buy ? 'B' : 'S') << ',' << f.px << ',' << f.qty << ',' << f.mid2;
+                fo << names[k] << ',' << f.ts << ',' << (f.side == Side::Buy ? 'B' : 'S') << ',' << f.px << ',' << f.qty << ',' << f.reason << ',' << f.mid2;
                 for (auto m : f.mo) { fo << ','; if (m != kNone) fo << m; }
                 fo << '\n';
             }

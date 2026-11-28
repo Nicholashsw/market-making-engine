@@ -129,9 +129,10 @@ def closed():
         d[f"net_{k}_usd"] = d.gross_usd - c * d.contracts
     d.to_csv(T / "closed_daily.csv", index=False)
     rows = []
-    for (cfg, fam, prod, model, sp), g in d.groupby(["config", "family", "product", "model", "split"]):
+    both = pd.concat([d, d.assign(split="all")])
+    for (cfg, fam, prod, model, sp), g in both.groupby(["config", "family", "product", "model", "split"]):
         r = dict(config=cfg, family=fam, product=prod, model=model, split=sp, days=len(g),
-                 h=g.h.iloc[0], skew=g.skew.iloc[0], micro=g.micro.iloc[0], toxic=g.toxic.iloc[0], sticky=g.sticky.iloc[0],
+                 h=g["h"].iloc[0], skew=g["skew"].iloc[0], micro=g["micro"].iloc[0], toxic=g["toxic"].iloc[0], sticky=g["sticky"].iloc[0],
                  size=g["size"].iloc[0], contracts_per_day=g.contracts.mean(), fills_per_day=g.fills.mean(),
                  orders_per_day=g.orders.mean(), inv_mean_abs=g.inv_mean_abs.mean(), max_dd_usd=(g.max_drawdown_ticks * TICK_USD).mean(),
                  liq_cost_usd_per_day=(g.liq_cost_ticks * TICK_USD).mean(),

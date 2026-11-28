@@ -52,7 +52,9 @@ def documents():
 
 def values():
     vals = []
-    for f in [*R.glob("*.csv"), *(R / "tables").glob("*.csv")]:
+    for f in [*R.glob("*.csv"), *(R / "tables").glob("*.csv"), *(ROOT / "results/fx_mm").glob("*.csv")]:
+        if f.stat().st_size <= 1:   # empty files (e.g. no failed runs)
+            continue
         d = pd.read_csv(f)
         for c in d.columns:
             v = pd.to_numeric(d[c], errors="coerce").dropna().to_numpy(float)

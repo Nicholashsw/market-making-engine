@@ -52,6 +52,9 @@ struct SimFill {
     Timestamp ts;      // exchange time of the fill
     Price     px;
     Qty       qty;
+    char      reason = 'l';  // q: an order behind filled; t: fill at a worse price; c: crossing
+                             // opposite order; m: marketable on arrival; p: print at our price
+                             // used up the queue (L2); l: one of the original L1 rules
 };
 
 class ExecModel {
@@ -110,7 +113,7 @@ public:
 
 private:
     struct R { SimOrder o; Qty leaves; double ahead; Qty level; Qty printed; Timestamp ts; };
-    void fill(R& r, Qty q, Timestamp ts);
+    void fill(R& r, Qty q, Timestamp ts, char why);
     CancelCdf cdf_;
     double rho_;
     std::vector<R> rest_;
@@ -131,7 +134,7 @@ public:
 
 private:
     struct R { SimOrder o; Qty leaves; std::uint64_t key; };
-    void fill(R& r, Qty q, Timestamp ts);
+    void fill(R& r, Qty q, Timestamp ts, char why);
     std::vector<R> rest_;
 };
 
