@@ -305,7 +305,7 @@ def _(INK, Line2D, MUTED, Patch, contract, fills, mo, np, plt):
     **Full sample.** The same split over all 85 days, open loop, quoting at the best (h = 0.5),
     order-level model, 1 s all-in markout per contract (`results/l3/tables/open_loop_by_model.csv`,
     after the audit rerun): 6E queue fills −0.019 ticks (550,211 of 790,482 contracts), crossing
-    −0.147 (163,253), stale quote −0.178 (60,794), traded through −0.766 (6,520). 6J: −0.031,
+    −0.147 (163,253), stale quote −0.178 (60,794), traded through −0.765 (6,520). 6J: −0.031,
     −0.168, −0.221 and −0.317. Queue fills are close to fair; the loss sits in taker-like fills,
     and even queue fills earn less than a member fee. More in
     `notebooks/l3/04_adverse_selection_and_latency.ipynb`.
