@@ -48,9 +48,11 @@ def reconstruction():
             "blocker_fill_later", "blocker_modify_later", "trade_side_none", "trades", "crossed_boundaries",
             "boundaries", "seconds"]
     out = []
-    for (prod, sp), g in [*m.groupby(["product", "split"]), *[((p, "all"), g) for p, g in m.groupby("product")]]:
+    groups = [*m.groupby(["product", "split"]), *[((p, "all"), g) for p, g in m.groupby("product")], (("both", "all"), m)]
+    for (prod, sp), g in groups:
         s = g[keys].sum()
         out.append(dict(product=prod, split=sp, days=len(g), **s.to_dict(),
+                        passive_fills=s.fills - s.fill_aggressor_modify,
                         head_share=s.fill_head / (s.fill_head + s.fill_not_head),
                         aggressor_modify_share=s.fill_aggressor_modify / s.fills,
                         exceeds_visible_share=s.fill_exceeds_visible / s.fills,

@@ -27,7 +27,9 @@ from scipy import stats
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
 RULES = ["touch", "through", "queue-proportional", "queue-behind"]
-DOCS = ["README.md", *sorted(f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md"))]
+# The L3 documents are checked by tests/test_l3_claims.py.
+L3_DOCS = {"docs/L3_VALIDATION.md", "docs/RESEARCH_LOG.md"}
+DOCS = ["README.md", *sorted(f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md") if f"docs/{p.name}" not in L3_DOCS)]
 TEXT = {d: (ROOT / d).read_text() for d in [*DOCS, "results/PREREG.md", "results/quoting/README.md",
                                             "results/quoting/PREREG.md"]}
 MONTHS = list(calendar.month_name)[1:]

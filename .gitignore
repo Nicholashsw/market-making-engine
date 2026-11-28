@@ -20,3 +20,6 @@ __pycache__/
 ocaml/_build/
 *.install
 !figures/hero.png
+
+# Private interview notes (never pushed)
+INTERVIEW.md

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <stdexcept>
 
@@ -90,7 +91,11 @@ void L1Model::on_record(const MboRec& r, const L3Book& book, const L3Order*) {
 
 std::optional<Qty> L1Model::ahead(OrderId id, const L3Book&) const {
     if (rule_ == L1Rule::Touch || rule_ == L1Rule::Through) return std::nullopt;
-    return sim_->queue_ahead(id);
+    auto a = sim_->queue_ahead(id);
+    // ExchangeSimulator keeps a very large placeholder while the position is unknown (an order
+    // behind the best that has seen a print at its price); that is "unknown", not an estimate.
+    if (a && *a > std::numeric_limits<Qty>::max() / 4) return std::nullopt;
+    return a;
 }
 
 bool L1Model::live(OrderId id) const { return sim_->is_live(id); }
