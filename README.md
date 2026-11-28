@@ -110,6 +110,32 @@ are now significant at the usual 5% level. 16 October under touch goes from US$3
   a Bonferroni bar of |t| > 4.55 over 47 tests. Details in
   [results/quoting/README.md](results/quoting/README.md).
 
+## How to run
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/unit_tests           # 68 cases, 321 assertions
+```
+
+To run on real data, pull a day with your own Databento key (about US$0.75 a session on average):
+
+```bash
+pip install databento numpy pandas matplotlib
+python3 tools/databento_feed.py --date 2026-10-16 --symbol ESZ6
+./build/run_backtest data/es.ini data/es_feed.csv
+python3 tools/plot_pnl.py pnl.csv --out docs/pnl_es.png --tick-size 0.25 --tick-value 12.5
+```
+
+`fill_rule = touch | through | queue-behind | queue-proportional` in the `.ini` selects the fill
+rule. The two queue rules also need the trade prints as a third argument:
+`./build/run_backtest data/es.ini data/es_feed.csv data/es_trades.csv`
+(`tools/databento_feed.py --trades-out data/es_trades.csv` writes them).
+
+Requirements: a C++20 compiler, CMake 3.16+, macOS or Linux. `third_party/catch.hpp` is the
+vendored Catch2 v2.13.10 test framework (Boost Software License 1.0); everything else is MIT
+([`LICENSE`](LICENSE)).
+
 <!-- L3 -->
 ## Order-level study: CME euro and yen futures (6E, 6J)
 
@@ -152,29 +178,3 @@ python3 tools/l3_tables.py              # summary tables in results/l3/tables/
 
 These need the MBO files under `~/datasets/databento/cme_fx_futures/` (licensed, not in the repo).
 <!-- /L3 -->
-
-## How to run
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./build/unit_tests           # 68 cases, 321 assertions
-```
-
-To run on real data, pull a day with your own Databento key (about US$0.75 a session on average):
-
-```bash
-pip install databento numpy pandas matplotlib
-python3 tools/databento_feed.py --date 2026-10-16 --symbol ESZ6
-./build/run_backtest data/es.ini data/es_feed.csv
-python3 tools/plot_pnl.py pnl.csv --out docs/pnl_es.png --tick-size 0.25 --tick-value 12.5
-```
-
-`fill_rule = touch | through | queue-behind | queue-proportional` in the `.ini` selects the fill
-rule. The two queue rules also need the trade prints as a third argument:
-`./build/run_backtest data/es.ini data/es_feed.csv data/es_trades.csv`
-(`tools/databento_feed.py --trades-out data/es_trades.csv` writes them).
-
-Requirements: a C++20 compiler, CMake 3.16+, macOS or Linux. `third_party/catch.hpp` is the
-vendored Catch2 v2.13.10 test framework (Boost Software License 1.0); everything else is MIT
-([`LICENSE`](LICENSE)).
