@@ -11,6 +11,10 @@ trades.csv
 # Generated charts (tools/plot_pnl.py defaults to pnl.png); docs images are kept.
 *.png
 !docs/*.png
+!figures/l3/*.png
+
+# Private interview notes (never pushed)
+INTERVIEW.md
 
 # Market data feeds (pulled locally, never committed)
 data/*.csv

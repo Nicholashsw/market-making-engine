@@ -115,6 +115,43 @@ behind rule assumes it came from behind the order, the proportional rule
 removes the order's share of it from `ahead`. `touch` and `through` keep the
 `fill_on_touch` behaviour and ignore prints.
 
+## Order-level replay (L3)
+
+A second replay path, beside the event-bus driver, reads CME market-by-order (MBO) records and
+keeps every resting order. It exists because queue position, which decides passive fills, cannot
+be known from top of book.
+
+```
+Databento MBO (.dbn.zst, per UTC day)
+  -> tools/mbo_export.py        one contract-day, every record, flat binary + definition sidecar
+  -> market_data/MboFile        load records
+  -> orderbook/L3Book           FIFO queue per price, priority keys, F -> C/M pairing, checks
+  -> simulator/QueueModels      fill models for hypothetical orders:
+       L1Model (the original four rules, run unchanged through ExchangeSimulator on L1 derived
+       from the L3 book), L2ProbModel (depth + prints; cancel share by position or by age), L3Model
+  -> apps/l3_replay             validate | cancelpos | shadow | quote (apps/l3_quote.cpp)
+  -> tools/l3_study.py          all contract-days, one export at a time, results/l3/*.csv
+  -> tools/l3_tables.py         results/l3/tables/*.csv for the docs and notebooks
+```
+
+- **Two clocks.** The exchange orders events by `ts_event`. The strategy sees an event at
+  Databento's capture time `ts_recv` plus an optional feed delay, and its orders and cancels reach
+  the exchange after an entry or cancel latency, inserted before the first record whose
+  `ts_event` is later. Fill notices reach the strategy after a fill latency. The event-bus driver
+  has one clock, which is why the L3 path has its own loop instead of new event types.
+- **Identical inputs.** Every model sees the same records in the same order. In open-loop runs one
+  strategy sends the same orders to every model; in closed-loop runs each model has its own
+  strategy and inventory. The L1 feed the old rules see is checked byte for byte against the
+  one `tools/mbo_feed.py` wrote from the same data (`tools/l3_study.py validate`).
+- **Counterfactual fills.** A hypothetical order gets a priority key between the orders already at
+  its price and those that arrive later. It fills when a historical fill hits an order behind it,
+  when a fill happens at a worse price on its side, or when an opposite order rests at a price
+  that crosses it. History is not changed (no market impact).
+- **What is not modelled** is listed in `docs/L3_VALIDATION.md` under "What the simulator cannot know": implied liquidity,
+  hidden reserve, self-match prevention, latency jitter, market impact.
+- **Data handling.** Exports and order-level outputs go to `~/datasets/.../l3_work` and
+  `l3_derived` and are deleted or kept outside the repo; only daily aggregates are committed.
+
 ## Why no threading
 
 For a single-machine backtest, threading buys nothing and costs
@@ -296,7 +333,7 @@ quotes that sit the same number of ticks from the touch on a one-tick spread.
 
 This is an educational prototype. Its limits:
 
-1. Top of book only. The feed format is `(bid_px, bid_sz, ask_px, ask_sz)`. Depth and hidden
+1. Top of book only in the event-bus driver (the L3 replay above keeps the whole book). The feed format is `(bid_px, bid_sz, ask_px, ask_sz)`. Depth and hidden
    liquidity are not modelled; queue position is estimated (see 7). The `OrderBook` class supports `apply_level()` for L2
    updates, so plugging in a real L2 feed is mechanical, but the simulator uses only the top of
    book.
@@ -315,10 +352,10 @@ This is an educational prototype. Its limits:
    constant offset on each leg.
 5. Single-threaded, single-symbol. The OMS, risk and book are already keyed by `SymbolId`, so
    multi-symbol is a small change; the strategy and runner assume one.
-6. No fees, no rebates, no borrow or funding. PnL is purely price difference on filled quantity.
-   A fee model would go in `OMS::on_fill`.
-7. Queue position is estimated from top-of-book sizes and trade prints, not tracked from the full
-   order book: an order joining the best price queues behind the size displayed there, and cancels
+6. No fees in the event-bus driver, no rebates, no borrow or funding. The L3 study applies fees
+   per contract afterwards (`tools/l3_tables.py`, `results/l3/FEES.md`).
+7. Queue position is estimated from top-of-book sizes and trade prints in the event-bus driver,
+   not tracked from the full order book (the L3 replay tracks it): an order joining the best price queues behind the size displayed there, and cancels
    are assigned either all behind it (`queue-behind`) or spread evenly (`queue-proportional`).
 8. This is not a low-latency system. The hot path uses `std::map`, `std::unordered_map`, and
    `std::variant`, which is fine for a backtest but not for a real trading loop. The data
@@ -349,6 +386,8 @@ Roughly in order of value for effort:
 ├── analytics/
 │   └── markouts.py                 # fill markouts
 ├── apps/
+│   ├── l3_quote.cpp                # MBO replay: quoting experiments (two clocks, fees, markouts)
+│   ├── l3_replay.cpp               # MBO replay: validate, cancel positions, shadow test
 │   └── run_backtest.cpp            # CLI entry point
 ├── backtest/
 │   ├── BacktestDriver.cpp          # event loop, PnL series, blotter
@@ -372,29 +411,38 @@ Roughly in order of value for effort:
 │   └── es.ini                      # CME ES (0.25 tick)
 ├── docs/
 │   ├── architecture.md             # extended design notes
+│   ├── L3_VALIDATION.md            # what the order-level replay was checked against
+│   ├── RESEARCH_LOG.md             # beliefs before and after each experiment
 │   └── pnl_es.png                  # PnL chart from the ES run
 ├── execution/
 │   ├── OMS.cpp                     # order state machine, position, PnL
 │   └── OMS.hpp
 ├── market_data/
 │   ├── CsvFeedReader.cpp           # CSV reader, symbol interning
-│   └── CsvFeedReader.hpp
+│   ├── CsvFeedReader.hpp
+│   ├── MboFile.cpp                 # market-by-order records exported by tools/mbo_export.py
+│   └── MboFile.hpp
 ├── notebooks/
 │   └── site_figures.ipynb          # charts for the project page
 ├── ocaml/                          # second engine: matching engine, queue-aware replay
 ├── orderbook/
+│   ├── L3Book.cpp                  # order-level FIFO book rebuilt from MBO
+│   ├── L3Book.hpp
 │   ├── OrderBook.cpp               # top of book + depth
 │   └── OrderBook.hpp
-├── results/                        # 21-session and quoting-rule tables (csv), quoting/PREREG.md
+├── results/                        # 21-session and quoting-rule tables (csv), quoting/PREREG.md, l3/ (L3 study)
 ├── risk/
 │   ├── RiskManager.cpp             # pre-trade gate, kill switch
 │   └── RiskManager.hpp
 ├── simulator/
 │   ├── ExchangeSimulator.cpp       # ack latency, fill rules
-│   └── ExchangeSimulator.hpp
+│   ├── ExchangeSimulator.hpp
+│   ├── QueueModels.cpp             # L1, L2 and L3 fill models for the MBO replay
+│   └── QueueModels.hpp
 ├── strategy/
 │   ├── MarketMaker.cpp             # inventory-aware market maker
 │   ├── MarketMaker.hpp
+│   ├── Quoter.hpp                  # quote rule of the L3 study (four families)
 │   └── Strategy.hpp                # base interface
 ├── tests/
 │   ├── temp_file.hpp               # temporary file helper for the tests
@@ -402,6 +450,9 @@ Roughly in order of value for effort:
 │   ├── test_config.cpp
 │   ├── test_event_bus.cpp
 │   ├── test_feed_reader.cpp
+│   ├── test_l3.cpp                 # L3 book, fill models, quote rule
+│   ├── test_l3_claims.py           # every number in the L3 docs has a source
+│   ├── test_l3_replay.py           # deterministic replay on a synthetic MBO stream
 │   ├── test_main.cpp               # Catch2 main
 │   ├── test_oms.cpp
 │   ├── test_orderbook.cpp
@@ -417,8 +468,13 @@ Roughly in order of value for effort:
     ├── generate_feed.py            # seeded random-walk feed
     ├── generate_oscillating_feed.py  # seeded sine-wave feed
     ├── generate_stable_feed.py     # seeded feed with a stable mid and wide spread
+    ├── es_mbo_cost.py              # price (not buy) ES MBO for the 21 sessions
+    ├── l3_study.py                 # L3 experiments over all 6E/6J contract-days
+    ├── l3_tables.py                # summary tables of the L3 study
+    ├── mbo_export.py               # one contract-day of MBO -> flat binary for the replay
     ├── mbo_feed.py                 # 6E/6J order-book (MBO) data -> top-of-book and trade feeds
     ├── multiday.py                 # the four fill rules over a range of sessions
     ├── plot_pnl.py                 # pnl.csv -> chart
-    └── quoting_study.py            # grid and test of the microprice quoting rule
+    ├── quoting_study.py            # grid and test of the microprice quoting rule
+    └── replay_export.py            # event-by-event slices for the interactive notebooks
 ```
