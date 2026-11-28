@@ -74,8 +74,8 @@ smaller than the adverse selection but makes a small loss bigger.
 more likely than not. (c) 0.5 - p = -0.076 gives p = 0.576: after a fill at the best, the price is
 more likely to move against you than not.
 
-**4.3** (549,924 x -0.019 + 163,959 x -0.147 + 6,535 x -0.769 + 64,180 x -0.172) / 784,598 =
--0.0645 ticks, the same as the overall 1 s markout of the L3 model in the table (-0.064). The
+**4.3** (550,211 x -0.019 + 163,253 x -0.147 + 6,520 x -0.766 + 60,794 x -0.178) / 780,778 =
+-0.0644 ticks, the same as the overall 1 s markout of the L3 model in the table (-0.064). The
 average hides that the fills from waiting in the queue are close to fair; the loss is in quotes that
 were stale (left at a price the market abandoned, or arriving after the price had passed).
 
@@ -114,8 +114,8 @@ deviation is four times larger (square root of 16): US$375.
 **7.1** Member: 0.351 / 6.25 = 0.056 ticks per side, 0.112 per round trip. Retail: 2.461 / 6.25 =
 0.394 ticks per side, 0.788 per round trip, most of a tick.
 
-**7.2** Standard error = 636.72 / 1.410 = US$451.6. Interval -636.72 +- 2.093 x 451.6, about
--US$1,582 to +US$308: the data cannot tell a small profit from a large loss.
+**7.2** Standard error = 711.40 / 1.456 = US$488.6. Interval -711.40 +- 2.093 x 488.6, about
+-US$1,734 to +US$311: the data cannot tell a small profit from a large loss.
 
 **7.3** p < 0.05 / 8 = 0.00625. Testing 26 configuration-product pairs at 5% with nothing working,
 about 1.3 would look significant by chance (more if you also pick the best split).
@@ -141,8 +141,8 @@ real orders have every age and position. A parameter fitted on one mix is wrong 
 **8.3** One answer: buy new 6J MBO for a later period (a purchase decision for Nick), fix the rule
 now (one tick behind, 1 contract, position limit 10, member fees, L3, 100 us), and pre-register a
 one-sided test of mean daily net P&L. Power matters: with the day-to-day standard deviation of the
-validation period (about US$1,314, from mean 251.54 and t 1.241 over 42 days), detecting US$250 a
-day at t = 2 needs about 110 days; with the test period's (about US$3,999) about 1,000. A loss, or
+validation period (about US$1,330, from mean 241.37 and t 1.176 over 42 days), detecting US$250 a
+day at t = 2 needs about 113 days; with the test period's (about US$4,048) about 1,050. A loss, or
 t below 1 after the planned days, ends the idea.
 
 **8.4** See `docs/L3_VALIDATION.md` (what was checked, and "What the simulator cannot know") and

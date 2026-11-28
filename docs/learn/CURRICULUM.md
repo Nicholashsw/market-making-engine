@@ -120,9 +120,9 @@ before fees? (c) *Data:* the 100 ms markout of join-the-best quotes under L3 in 
 ticks. What p does that imply?
 
 **Exercise 4.3.** *Data:* split by how the fill happened (6E, 1 s, `tables/open_loop_by_model.csv`):
-queue fills -0.019 ticks on 549,924 contracts, fills at a price the market abandoned -0.147 on
-163,959, fills of quotes that arrived already crossed -0.172 on 64,180, trade-throughs -0.769 on
-6,535. Compute the contract-weighted average and compare it with the overall 1 s markout in the
+queue fills -0.019 ticks on 550,211 contracts, fills at a price the market abandoned -0.147 on
+163,253, fills of quotes that arrived already crossed -0.178 on 60,794, trade-throughs -0.766 on
+6,520. Compute the contract-weighted average and compare it with the overall 1 s markout in the
 same table. What does the split tell you that the average hides?
 
 **Repo task.** In `notebooks/l3/04_adverse_selection_and_latency.ipynb`, find the cell that plots
@@ -143,7 +143,7 @@ that it changes during a delay L is 1 - exp(-lambda L).
 your order or cancel is in flight for 10 us, 100 us, 1 ms, 10 ms?
 
 **Exercise 5.2.** *Data:* under L3 in 6E the 100 ms markout is -0.062 ticks at 10 us entry
-latency and -0.137 at 10 ms; the share of orders filled falls from 26.5% to 23.1%
+latency and -0.135 at 10 ms; the share of orders filled falls from 26.8% to 23.3%
 (`tables/latency.csv`). Use 5.1 and Module 4 to explain both directions in four sentences.
 
 **Exercise 5.3.** Why does one millisecond of extra *feed* delay cost about as much as one
@@ -192,8 +192,8 @@ of tests tried.
 **Exercise 7.1.** Express the member fee (US$0.351 per side) and the retail all-in cost
 (US$2.461 per side) in ticks of 6E. What is a round trip in each?
 
-**Exercise 7.2.** *Data:* 6E, one tick behind the best, test set: mean -US$636.72 a day after member
-fees, t = -1.410, 20 days (`tables/closed_selected.csv`). Standard error of the mean? An approximate
+**Exercise 7.2.** *Data:* 6E, one tick behind the best, test set: mean -US$711.40 a day after member
+fees, t = -1.456, 20 days (`tables/closed_selected.csv`). Standard error of the mean? An approximate
 95% confidence interval (t with 19 degrees of freedom: 2.093)?
 
 **Exercise 7.3.** Eight pre-registered tests at 5% with a Bonferroni correction: what p-value is

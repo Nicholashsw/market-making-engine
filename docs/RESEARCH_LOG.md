@@ -179,7 +179,7 @@ orders for every model, 100 us order entry and cancel latency. Markout = mid lat
 (for a buy), in ticks.
 
 **Result (rejected: worse than predicted).** Under L3 the markout is -0.076 ticks after 100 ms and
--0.055 after 30 s in 6E (-0.086 and -0.053 in 6J), over 784,598 (6E) and 596,669 (6J) filled
+-0.055 after 30 s in 6E (-0.085 and -0.053 in 6J), over 780,778 (6E) and 593,795 (6J) filled
 orders. At the fill the mid is half a tick away in our favour; 100 ms later it has moved more than
 half a tick against us. The fills of a join-the-best quote are adversely selected: we are filled
 most often when the queue is being eaten by someone who knows the price is about to move. Models
@@ -187,12 +187,12 @@ that overfill also flatter fill quality: l2-uniform's markouts are a third as ba
 its extra fills are the ones where the price did not move through.
 
 **Refinement (split by how each fill happened, `open_loop_by_model.csv`, columns by reason).**
-The average hides two kinds of fill. Fills where the queue ahead was used up (`q`, 549,924 of
-794,462 contracts in 6E) are close to break-even after one second: -0.019 ticks (6J -0.031),
+The average hides two kinds of fill. Fills where the queue ahead was used up (`q`, 550,211 of
+790,482 contracts in 6E) are close to break-even after one second: -0.019 ticks (6J -0.031),
 spread included. The loss sits in stale quotes: an order left alone at a price everyone else had
 abandoned, until an opposite order arrived at it (`c`, -0.147 in 6E, -0.168 in 6J), and an order
 that reached the exchange already crossed after the 100 us entry latency and traded as a taker
-(`m`, -0.172 and -0.219). The first reading of this entry ("filled when an informed aggressor eats
+(`m`, -0.178 and -0.221). The first reading of this entry ("filled when an informed aggressor eats
 the queue") was mostly wrong: the queue fills themselves are nearly fair; staleness is the cost.
 This split was first seen by the interactive notebooks (PR #1) on three 10-minute slices and then
 confirmed here on all days.
@@ -218,12 +218,12 @@ out to be hit by someone who has already seen the price move.
 entry and cancel latency 10 us, 100 us, 1 ms, 10 ms; extra feed delay 0 or 1 ms (`latency.csv`).
 
 **Result (validated, direction as predicted).** Under L3 in 6E the share of orders filled falls
-from 26.5% (10 us) to 25.4% (100 us), 24.0% (1 ms) and 23.1% (10 ms), and the 100 ms markout
-worsens from -0.062 to -0.076, -0.103 and -0.137 ticks (6J: -0.063, -0.086, -0.120, -0.159). One
+from 26.8% (10 us) to 25.6% (100 us), 24.1% (1 ms) and 23.3% (10 ms), and the 100 ms markout
+worsens from -0.062 to -0.076, -0.102 and -0.135 ticks (6J: -0.063, -0.085, -0.119, -0.158). One
 millisecond of extra feed delay costs about as much as one millisecond of entry latency. At every
 latency the markout is negative.
 
-**Belief now.** Speed is worth something measurable (the 6E markout goes from -0.062 to -0.137 ticks
+**Belief now.** Speed is worth something measurable (the 6E markout goes from -0.062 to -0.135 ticks
 per fill between 10 us and 10 ms), but it does not turn join-the-best into a profitable rule on its own. The model
 differences are small next to the latency effect, because all models see the same delayed orders.
 
@@ -259,21 +259,25 @@ Files: `closed_by_config.csv` (every configuration, model and split), `closed_se
 
 | Family (configuration chosen on January) | 6E mean per day (t) | 6J mean per day (t) |
 |---|---|---|
-| fixed, one tick behind the best | -US$636.72 (-1.410) | +US$737.63 (0.825) |
-| inventory, one tick behind, skew 0.1 | -US$313.50 (-2.141) | -US$251.88 (-1.162) |
-| microprice, one tick behind, skew 0.3 | -US$248.53 (-1.911) | -US$350.22 (-2.380) |
-| queue-aware, join, skew 0.3, toxic 0.2 | -US$1,233.73 (-3.675) | -US$6,680.60 (-2.983) |
+| fixed, one tick behind the best | -US$711.40 (-1.456) | +US$757.60 (0.837) |
+| inventory, one tick behind, skew 0.1 | -US$320.78 (-2.135) | -US$225.21 (-1.045) |
+| microprice, one tick behind (6E skew 0.1, 6J skew 0.3) | -US$401.46 (-2.003) | -US$328.08 (-2.518) |
+| queue-aware, join, skew 0.3, toxic 0.2 | -US$1,157.90 (-3.627) | -US$6,547.15 (-2.982) |
+
+(After the audit fixes the January selection for 6E microprice moved from skew 0.3 to skew 0.1;
+both settings lose on the test set.)
 
 Only the 6E queue-aware result clears the Bonferroni line, and it is a loss. Every configuration
-that joins the best loses before any fee: the fixed join quote loses US$5,317.66 a day gross on
-January 6E days over 12,095.57 contracts a day (t -6.672), and its break-even cost is negative
-(-US$0.440 per contract per side): no fee level makes it pay. The microprice and toxic filters
-trade far less and lose less per day, but their gross P&L is still negative on every split.
+that joins the best loses before any fee: the fixed join quote loses US$4,672.01 a day gross on
+January 6E days over 11,504.43 contracts a day (t -5.985), and its break-even cost is negative
+(-US$0.406 per contract per side): no fee level makes it pay. The microprice and toxic filters
+trade far less and lose less per day; their gross P&L is negative on train and test, with one
+exception on validation (6E microprice one tick behind, +US$118.90 a day gross).
 
 The one pattern that stays positive on every split is 6J quoted one tick behind the best: after
-member fees +US$231.18 (train), +US$251.54 (validation), +US$737.63 (test) a day, at 48.62 to
-177.70 contracts a day. The t-statistics are 0.786, 1.241 and 0.825: indistinguishable from zero.
-In 6E the same rule is +US$13.57, +US$261.78 and -US$636.72.
+member fees +US$247.87 (train), +US$241.37 (validation), +US$757.60 (test) a day, at 47.91 to
+176.00 contracts a day. The t-statistics are 0.848, 1.176 and 0.837: indistinguishable from zero.
+In 6E the same rule is +US$135.12, +US$246.52 and -US$711.40.
 
 **Why.** A quote at the best is filled when an aggressor clears the queue, which is the moment the
 price is about to move (entry 7). Waiting one tick behind means being filled only when the price
@@ -295,9 +299,11 @@ with out-of-sample error.
 Member exchange fees (US$0.351 per contract per side including NFA) are small next to the
 adverse-selection loss of join-the-best quoting, so they do not decide the answer: gross P&L is
 already negative. Fees decide it only for the rules that are near zero gross: 6E one tick behind
-breaks even at US$0.546 per side on January and is negative on test, so even member rates leave
-nothing. Retail all-in costs (US$2.461 per side) turn every family negative on every split
-(`closed_by_config.csv`, columns `mean_all_in_retail_usd`). Exchange fees and all-in costs are
+breaks even at US$2.296 per side on January but is negative on test (-US$14.317), so no fee
+level helps there. Retail all-in costs (US$2.461 per side) turn every family negative on every
+split except the fixed one-tick-behind rule, which stays positive in 6J (+US$122.37, +US$140.29,
++US$386.24 a day on train, validation and test) and on 6E validation (+US$139.71), never
+significantly (`closed_by_config.csv`, columns `mean_all_in_retail_usd`). Exchange fees and all-in costs are
 kept apart in `FEES.md`; the all-in rows include estimated brokerage, not exchange data.
 
 ---
@@ -319,11 +325,13 @@ nothing clears (`summary.csv`, `ols_on_move_main`).
    the day's move. That was the "significant" result, and it was an artefact.
 2. *Quotes behind the best are filled when the market comes to them.* Re-running the same quoting
    under every fill model (configuration `replication`, never a selection candidate), the 1 s
-   markout is -0.75 ticks per contract under L3 in 6E and -0.30 in 6J (all days).
+   markout is -1.44 ticks per contract under L3 in 6E and -0.58 in 6J (all days).
 3. *The fill rule changed the size of the loss but not its sign.* All days, member fees: 6E
-   -US$771.58 a day under L3, -US$1,404.19 under queue-proportional, -US$845.28 under touch; 6J
-   -US$583.87, -US$580.09 and -US$1,125.74. The old rules also overstated volume (6E 300.61
-   contracts a day under queue-proportional against 220.68 under L3).
+   -US$1,592.41 a day under L3, -US$1,190.71 under queue-proportional, -US$1,110.21 under touch;
+   6J -US$870.30, -US$518.84 and -US$1,059.78. Queue-proportional overstated the volume (6E 293.01
+   contracts a day against 176.96 under L3) and understated the loss. (Before the audit fix, the
+   L3 model double-counted fills from crossing orders for these 10-lot quotes and showed the
+   opposite, a smaller loss under L3; see `docs/L3_VALIDATION.md`, section 5.)
 4. *There were no fees*; they make every number above worse.
 
 **Belief now.** The old study's conclusion (no reliable profit) stands, but for better reasons:
@@ -345,7 +353,7 @@ far busier than any FX day, an assumption), US$2.0 to US$8.36 for 16 Oct 2026 al
 US$10.8 for the first three sessions. A pilot day costs little and shows the true ratio first.
 Value: ES has queues of hundreds of contracts at the best and pro-rata-free FIFO, so it would show
 whether the fill-model errors measured here grow with queue length, on exactly the sessions where
-the touch rule produced the published +US$30,125 day.
+the touch rule produced the large published gain on 16 October.
 
 **Next highest-value experiment.** A pre-registered test of the one pattern that stayed positive
 (6J, one tick behind the best) on new 6J data, with the rule fixed now, because three positive
