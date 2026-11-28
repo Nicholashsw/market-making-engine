@@ -194,7 +194,7 @@ abandoned, until an opposite order arrived at it (`c`, -0.147 in 6E, -0.168 in 6
 that reached the exchange already crossed after the 100 us entry latency and traded as a taker
 (`m`, -0.178 and -0.221). The first reading of this entry ("filled when an informed aggressor eats
 the queue") was mostly wrong: the queue fills themselves are nearly fair; staleness is the cost.
-This split was first seen by the interactive notebooks (PR #1) on three 10-minute slices and then
+This split was first seen by the interactive notebooks (PR #1) on three 8-hour runs and then
 confirmed here on all days.
 
 **Belief now.** Passive fills at the best of a liquid FX future lose money before fees for a slow
