@@ -74,7 +74,7 @@ smaller than the adverse selection but makes a small loss bigger.
 more likely than not. (c) 0.5 - p = -0.076 gives p = 0.576: after a fill at the best, the price is
 more likely to move against you than not.
 
-**4.3** (550,211 x -0.019 + 163,253 x -0.147 + 6,520 x -0.766 + 60,794 x -0.178) / 780,778 =
+**4.3** (550,211 x -0.019 + 163,253 x -0.147 + 6,520 x -0.765 + 60,794 x -0.178) / 780,778 =
 -0.0644 ticks, the same as the overall 1 s markout of the L3 model in the table (-0.064). The
 average hides that the fills from waiting in the queue are close to fair; the loss is in quotes that
 were stale (left at a price the market abandoned, or arriving after the price had passed).

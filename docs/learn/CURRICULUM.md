@@ -121,7 +121,7 @@ ticks. What p does that imply?
 
 **Exercise 4.3.** *Data:* split by how the fill happened (6E, 1 s, `tables/open_loop_by_model.csv`):
 queue fills -0.019 ticks on 550,211 contracts, fills at a price the market abandoned -0.147 on
-163,253, fills of quotes that arrived already crossed -0.178 on 60,794, trade-throughs -0.766 on
+163,253, fills of quotes that arrived already crossed -0.178 on 60,794, trade-throughs -0.765 on
 6,520. Compute the contract-weighted average and compare it with the overall 1 s markout in the
 same table. What does the split tell you that the average hides?
 
