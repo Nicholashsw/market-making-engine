@@ -7,15 +7,17 @@ hypothetical quotes into it.
 
 ## The result in five lines
 
-1. The rebuilt book is right: its top of book equals the exchange's feed byte for byte on 170
-   contract-days, and 92.1% (6E) and 96.0% (6J) of real fills hit the front of the rebuilt queue.
+1. The rebuilt book agrees with how the exchange matched: on 170 contract-days, 92.1% (6E) and
+   96.0% (6J) of real fills hit the front of the rebuilt queue; every exception looks like
+   self-match prevention.
 2. Simple fill rules are badly wrong for orders at the best price: `touch` misses 99.1% of real
-   fills, `queue-proportional` misses 17.5%; the order-level (L3) model misses none.
+   fills, `queue-proportional` misses 17.5%. (The order-level model cannot be scored this way;
+   its evidence is the head-of-queue test in line 1.)
 3. A quote that joins the best is half a tick ahead when it fills and -0.076 ticks (6E) 100 ms
    later. The fills from waiting in the queue are close to fair (-0.019 ticks after 1 s); the loss
    comes from stale quotes.
-4. No strategy family survives exchange fees on the untouched test set; the only significant
-   result is a loss.
+4. No strategy family is significantly profitable after exchange fees on the untouched test set;
+   the only significant result is a loss.
 5. For strategies near break-even, the fill model decides the sign of the result.
 
 ## Read in this order (about two hours)

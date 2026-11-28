@@ -7,7 +7,8 @@
 //
 //   L1Model      the four original rules (touch, through, queue-behind, queue-proportional),
 //                run unchanged through ExchangeSimulator on the top of book and trade prints
-//                derived from the L3 book (identical to the published L1 feed).
+//                derived from the L3 book (same content as the L1 feed of tools/mbo_feed.py,
+//                but stamped with exchange time ts_event instead of capture time ts_recv).
 //   L2ProbModel  size at every price level plus trade prints, no order IDs. Queue ahead starts
 //                at the size displayed at the order's price (any level, not only the best);
 //                prints at the price consume it; a fall in size not explained by prints is a

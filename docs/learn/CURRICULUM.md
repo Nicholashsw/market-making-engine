@@ -216,7 +216,7 @@ known), and the honesty of the process (a plan fixed before the runs, every day 
 negative results kept).
 
 **Exercise 8.1.** Write, in five sentences, why the shadow test is informative for the L1 and L2
-models but partly circular for L3.
+models but cannot fail for L3, and what the evidence for L3 is instead.
 
 **Exercise 8.2.** The l2-age model was calibrated on January on hypothetical quotes and then
 missed a quarter of the fills of real orders. Explain why a calibration can be right for one

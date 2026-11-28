@@ -127,11 +127,11 @@ and only a rebate larger than that amount would rescue it.
 ## Module 8
 
 **8.1** The L1 and L2 models get each real order as a hypothetical one and are scored against what
-happened to it, so their errors are measured against reality. The L3 shadow sits directly in front
-of the real order in the rebuilt queue, so it fills when the real order does whenever the rebuild
-is right; that tests the rebuild and the counterfactual fill logic, not fills nobody observed. Its
-only misses are self-match events. Evidence that the L3 model is right for orders that never existed
-can only be indirect.
+happened to it, so their errors are measured against reality. The L3 copy sits directly in front
+of the real order, so the real order's own fill always fills it: L3 cannot miss here, whatever the
+market's matching rule (an audit showed it still misses nothing in a last-in first-out market).
+Its false fills only count the FIFO exceptions again. The evidence for L3 is the head-of-queue test
+of the reconstruction, and evidence for orders that never existed can only be indirect.
 
 **8.2** rho describes how likely a cancelled contract is to have been behind rather than ahead of
 the order, which depends on who is behind it and how long it has waited. Hypothetical join quotes

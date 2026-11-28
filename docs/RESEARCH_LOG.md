@@ -34,9 +34,10 @@ the L1 feed from the new book and compare it with the published feed.
 **Result (validated).** True. The script kept a map from order ID to (side, price, size) only to
 sum sizes by price; it wrote the best level on each event boundary and the aggressor-side trades,
 and dropped trades without an aggressor side (0.17% of 6E trades, 0.28% of 6J). The L1 feed
-derived from the new L3 book is byte-identical to the published one on all 170 contract-days, so
-the old results were computed from correct L1 data, and every L1/L2/L3 comparison below uses
-identical inputs.
+derived from the new L3 book is byte-identical to the one the old script wrote on all 170
+contract-days. Both come from the same MBO data, so this checks that the two pipelines agree (and
+that every L1/L2/L3 comparison below uses identical inputs), not that either matches CME's own
+best prices, which include implied orders.
 
 **Belief now.** The old study was L1 built from L3 data, not order-level execution.
 
@@ -110,8 +111,10 @@ or cancelled.
 
 **Result (validated).** For orders at the best, touch misses 99% of real fills and through misses
 nearly all. Queue-behind misses 41% (6E) and 38% (6J); queue-proportional misses 17% and adds
-false fills for 1.0% (6E) and 0.7% (6J) of unfilled orders. The L3 model misses none and adds
-0.4% and 0.2% (the self-match cases). In the ES study the quotes sat 2 ticks from the mid, behind
+false fills for 1.0% (6E) and 0.7% (6J) of unfilled orders. The L3 model cannot be scored this
+way: its copy sits directly in front of the real order, so it fills whenever the real order does
+and cannot miss (an independent audit showed it still misses none in a market that is not FIFO).
+Its false fills are the self-match cases of entry 2; the evidence for L3 is entry 2. In the ES study the quotes sat 2 ticks from the mid, behind
 the best; there the touch rule fills when the market merely reaches the quote, which is why it
 looked optimistic.
 

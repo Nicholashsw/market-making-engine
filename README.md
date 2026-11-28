@@ -152,18 +152,20 @@ the full queue can be rebuilt and the guess tested.
 | L2 | size at every price level, prints | estimated: cancellations split by queue position or order age, calibrated on January |
 | L3 | every order, its size and priority | known: a hypothetical order gets its place in the rebuilt FIFO queue |
 
-- **Rebuild checked.** 170 contract-days (85 per product, Jan to Mar and Jul to Aug 2024). The L1
-  feed derived from the L3 book equals the published L1 feed byte for byte; 92.1% (6E) and 96.0%
-  (6J) of fills hit the front of the rebuilt queue, and every exception has the footprint of
-  self-match prevention.
+- **Rebuild checked.** 170 contract-days (85 per product, Jan to Mar and Jul to Aug 2024). 92.1%
+  (6E) and 96.0% (6J) of real fills hit the front of the rebuilt queue, and every exception has
+  the footprint of self-match prevention. (Its top of book also equals, byte for byte, the L1 feed
+  the earlier study built from the same data: a consistency check, not a comparison with CME's
+  own best prices, which include implied orders.)
 - **Fill models scored against real orders.** Copying 4.9 million real orders that joined the best
   into each model: `touch` misses 99.1% of their fills, `queue-proportional` misses 17.5% (6E),
-  an L2 model with evenly spread cancellations overfills by 22%, the L3 model misses none and
-  adds false fills for 0.38% of unfilled orders.
+  an L2 model with evenly spread cancellations overfills by 22%. (The L3 model cannot be scored
+  this way: placed right in front of the real order, it cannot miss; its evidence is the
+  head-of-queue test.)
 - **Adverse selection.** A quote that joins the best is half a tick ahead at the fill and
   -0.076 ticks (6E) after 100 ms under L3; it gets worse with latency.
 - **Strategies.** Four families, chosen on January, tested once on July and August under L3 with
-  CME member fees: none is profitable; the only significant result is a loss.
+  CME member fees: none is significantly profitable; the only significant result is a loss.
 
 Details: [docs/L3_VALIDATION.md](docs/L3_VALIDATION.md) (what was checked),
 [docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md) (beliefs before and after each experiment),

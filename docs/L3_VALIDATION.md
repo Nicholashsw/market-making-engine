@@ -10,15 +10,18 @@ of `tools/l3_study.py`). Raw and order-level data stay in `~/datasets`, never in
 - The old pipeline (`tools/mbo_feed.py`) already rebuilt every order, but then threw the orders
   away and kept the best bid and offer and the trades. The new pipeline keeps every order and its
   place in the queue.
-- The rebuilt book is consistent with the exchange: rebuilding the L1 feed from it gives back the
-  published L1 feed byte for byte on all 170 contract-days, no order is ever unknown, and in 92%
-  (6E) and 96% (6J) of fills the order filled is the one at the front of its queue. Every
-  exception has the same signature (the order ahead was cancelled in the same matching event),
-  which is what CME's self-match prevention does.
+- The rebuilt book agrees with how the exchange actually matched: in 92% (6E) and 96% (6J) of
+  fills the order filled is the one at the front of its rebuilt queue, no order is ever unknown,
+  and every exception has the same signature (the order ahead was cancelled in the same matching
+  event), which is what CME's self-match prevention does. Its top of book is also byte-identical
+  to the L1 feed the earlier study built from the same MBO data (`tools/mbo_feed.py`): a
+  consistency check between two pipelines, not a comparison with CME's own best prices, which
+  include implied orders.
 - Because the queue is known, a hypothetical order can be placed in it and its fills simulated
-  without guessing where cancellations came from. Tested on 4.9 million real orders whose fate
-  is known, this L3 simulation never misses a real fill and adds a false one for 0.2 to 0.4% of
-  the orders that were not filled (the self-match cases).
+  without guessing where cancellations came from. The evidence that this is right is the
+  head-of-queue test above. The shadow test below cannot add to it for L3: a copy placed directly
+  in front of a real order fills whenever the real order does, so L3 cannot miss a real fill there
+  by construction; its false fills only count the self-match exceptions again.
 - The simple fill rules used before are badly wrong for orders that join the best price: the
   touch rule misses 99% of real fills; queue-proportional misses 17% and invents 1%; rules using
   L2 depth, when their cancel model is wrong, overfill by up to 22%.
@@ -115,8 +118,11 @@ Why the models fail the way they do:
   depends on who is behind it and how long they have been there, which L2 does not show.
 - **L3** knows which orders are ahead, so cancellations ahead are seen exactly. Its only false
   fills are real orders that were cancelled at the instant an aggressor would have reached them
-  (the self-match pattern of section 2). In a synthetic FIFO market it matches reality exactly
-  (`tests/test_l3_replay.py`).
+  (the self-match pattern of section 2). Its zero miss rate is true by construction, not
+  evidence: an independent audit replayed a synthetic market matched last-in first-out, where
+  only 31% of fills were at the head, and the L3 shadow still missed none. What the shadow test
+  shows for L3 is how often FIFO is broken; whether L3 is right comes from section 2. The
+  synthetic FIFO test (`tests/test_l3_replay.py`) checks the code, not the market.
 
 ## 4. What the simulator cannot know
 
@@ -142,7 +148,8 @@ an observation. Its fills are counterfactual.
 - **Fees** are applied per contract from the October 2024 CME schedule (the 2024 schedules in
   force on the trade dates could not be retrieved; `results/l3/FEES.md`).
 
-Status: the book reconstruction is checked against every fill in the sample; the counterfactual
-fill rule is checked against real orders (shadow test) and on synthetic data. The simulator is
-not "validated" for strategy P&L, because no fill of a strategy that did not trade can be
-observed.
+Status: the book reconstruction is checked against every fill in the sample (section 2). The
+L1 and L2 fill models are scored against real orders (section 3); the L3 fill rule is checked only
+indirectly, through the reconstruction and on synthetic data, because the shadow test cannot fail
+for it. The simulator is not "validated" for strategy P&L, because no fill of a strategy that did
+not trade can be observed.
