@@ -346,7 +346,7 @@ def _(alpha, delta, mo, np, plt, simulate, skew):
     _row = lambda inv, pnl, f, e: (inv.std(), f.mean(), e, pnl.mean(), pnl.std())
     _a, _c = _row(_inv0, _pnl0, _f0, _e0), _row(_inv1, _pnl1, _f1, _e1)
     mo.vstack([_fig, mo.md(f"""
-    | HYPOTHETICAL, δ = {delta.value} ticks, α = {alpha.value} | inventory sd (contracts) | fills per hour | ticks from mid at fill | mean PnL (ticks) | PnL sd (ticks) |
+    | HYPOTHETICAL, δ = {delta.value} ticks, α = {alpha.value}, 300 paths of 1 hour | inventory sd (contracts) | fills per hour | ticks from mid at fill | mean PnL per hour (ticks) | PnL sd (ticks) |
     |---|---|---|---|---|---|
     | k = 0 | {_a[0]:.1f} | {_a[1]:.0f} | {_a[2]:.2f} | {_a[3]:+.0f} | {_a[4]:.0f} |
     | k = {skew.value:.2f} | {_c[0]:.1f} | {_c[1]:.0f} | {_c[2]:.2f} | {_c[3]:+.0f} | {_c[4]:.0f} |
@@ -380,7 +380,7 @@ def _(alpha, mo, pd, plt, simulate):
         _a.set_xticks([0, 0.01, 0.03, 0.1, 0.3], ["0", "0.01", "0.03", "0.1", "0.3"])
         _a.set_xlabel("skew k (ticks per contract)")
     _axs[0].legend(frameon=False, fontsize=8)
-    _fig.suptitle(f"HYPOTHETICAL toy, α = {alpha.value}, 150 paths per point", x=0.01, ha="left", fontsize=10)
+    _fig.suptitle(f"HYPOTHETICAL toy, α = {alpha.value}, 150 paths per point (half the table above, so values differ from it by noise)", x=0.01, ha="left", fontsize=10)
     _fig.tight_layout()
     _g2 = grid[grid.delta == 2.0].set_index("k")
     mo.vstack([_fig, mo.md(rf"""

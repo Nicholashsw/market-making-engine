@@ -31,6 +31,8 @@ def _():
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
     import numpy as np
     import pandas as pd
 
@@ -41,11 +43,11 @@ def _():
     MODELS = ["touch", "through", "queue-behind", "queue-proportional", "l2-age", "l3"]
     COL = {"touch": "#257de0", "through": "#f47230", "queue-behind": "#00b894", "queue-proportional": "#f2a600",
            "l2-age": "#ee7fac", "l3": "#191919"}
-    MUTED = "#666666"
+    MUTED, INK = "#666666", "#191919"
     plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False,
                          "axes.edgecolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED, "figure.dpi": 110})
     LAB = "replay_lab"
-    return COL, HERE, LAB, MODELS, MUTED, l3, mo, np, pd, plt
+    return COL, HERE, INK, LAB, Line2D, MODELS, MUTED, Patch, l3, mo, np, pd, plt
 
 
 @app.cell
@@ -78,7 +80,10 @@ def _(mo):
     mo.callout(mo.md(
         "**L3 results are counterfactual** (no market impact; implied and hidden liquidity absent from "
         "MBO); reconstruction checked, simulator not fully validated. The order-level engine is on the "
-        "unmerged `l3-research` branch; nothing on this page is part of the engine on `main`."), kind="warn")
+        "unmerged `l3-research` branch; nothing on this page is part of the engine on `main`.\n\n"
+        "The replay files read here were regenerated after the audit fixes on `l3-research` "
+        "(commit 65b3092: fills capped by the opposite order's size, marketable orders walk the book, "
+        "fill notices delayed by the fill latency, one decision per packet)."), kind="warn")
     return
 
 
@@ -124,6 +129,194 @@ def _(MODELS, lab, np, pd, tag):
 
 
 @app.cell
+def _(fills, models, np, pd, w0, w1):
+    # Fills in the event window, grouped into episodes: fills on the same side less than 5 ms apart
+    # are one market event seen by different models (touch fills a few hundred microseconds after
+    # the order-level model, when the opposite best reaches our price).
+    _f = fills[(fills.ts_ns >= w0) & (fills.ts_ns <= w1) & fills.model.isin(models)].sort_values("ts_ns").copy()
+    _f["side1"] = _f.side.str.upper().str[0]
+    _ep = np.zeros(len(_f), dtype=int)
+    _last = {}
+    _n = 0
+    for _k, (_t, _s) in enumerate(zip(_f.ts_ns, _f.side1)):
+        if _s in _last and _t - _last[_s][0] <= 5_000_000:
+            _ep[_k] = _last[_s][1]
+        else:
+            _n += 1
+            _ep[_k] = _n
+        _last[_s] = (_t, _ep[_k])
+    _f["episode"] = _ep
+    _f["t"] = (_f.ts_ns - w0) / 1e9
+    wfills = _f
+    episodes = (_f.groupby("episode").agg(t=("t", "min"), side=("side1", "first"))
+                .join(_f.pivot_table(index="episode", columns="model", values="reason", aggfunc="first")))
+    episodes = episodes.reindex(columns=["t", "side", *models])
+    _l3, _touch = episodes["l3"].notna(), episodes["touch"].notna()
+    disagree = pd.Series(np.where(_l3 & ~_touch, "l3 only", np.where(_touch & ~_l3, "touch only", "")), index=episodes.index)
+    return disagree, episodes, wfills
+
+
+@app.cell
+def _(disagree, episodes, mo, np, w0, w1):
+    # Default window: the 20 s with the most episodes where l3 and touch disagree.
+    _t = episodes.t.to_numpy()
+    _d = (disagree != "").to_numpy()
+    _best = max(range(10, int((w1 - w0) / 1e9) - 10), key=lambda c: int(_d[(_t >= c - 10) & (_t < c + 10)].sum()))
+    centre = mo.ui.slider(10, int((w1 - w0) / 1e9) - 10, value=_best, step=1, show_value=True,
+                          label="window centre (s into the 10-minute slice)", full_width=True)
+    mo.vstack([mo.md(r"""
+    ## Same events, six models: who fills, and why
+
+    One quoting strategy, one stream of exchange events, six fill models. Each row below is a
+    model; each mark is a fill. A grey vertical band marks one market event (fills on the same
+    side within 5 ms); one row of the table below per band.
+    Marks are coloured by the reason the order-level models (`l3`, `l2-age`) give; the other four
+    models give no reason (grey). Triangles up: our bid was filled (we bought); down: our offer
+    was filled (we sold). In an open-loop run every model has the same quotes at the same times,
+    so any difference is the fill model alone. Default window: the 20 seconds where `touch` and
+    `l3` disagree most often.
+    """), centre])
+    return (centre,)
+
+
+@app.cell
+def _(INK, Line2D, MUTED, centre, episodes, ev, mo, models, np, plt, w0, wfills):
+    RC = {"q": ("#00b894", "queue reached us"), "c": ("#e0245e", "opposite order crossed our price"),
+          "m": ("#8e44ad", "stale quote: taker on arrival"), "t": ("#f2a600", "traded through our price"),
+          "p": ("#4fa3a5", "print used up estimated queue (L2)"), "l": ("#9a9a9a", "L1 rule, no reason")}
+    _a, _b = centre.value - 10, centre.value + 10
+    _l3 = ev["l3"]
+    _tt = (_l3.ts_ns - w0) / 1e9
+    _sel = (_tt >= _a - 1) & (_tt <= _b + 1)
+    _fig, (_p, _r) = plt.subplots(2, 1, figsize=(11, 5.6), sharex=True, gridspec_kw={"height_ratios": [1.3, 2]})
+    _p.step(_tt[_sel], _l3.bid1_px[_sel], where="post", color="#0b3d91", lw=1, label="best bid")
+    _p.step(_tt[_sel], _l3.ask1_px[_sel], where="post", color="#8a2c00", lw=1, label="best offer")
+    _p.step(_tt[_sel], _l3.qbid_px[_sel], where="post", color=INK, lw=1.6, ls="--", label="our bid")
+    _p.step(_tt[_sel], _l3.qask_px[_sel], where="post", color=INK, lw=1.6, ls=":", label="our offer")
+    _p.set_ylabel("price (ticks)")
+    _p.ticklabel_format(axis="y", useOffset=False, style="plain")
+    _p.legend(frameon=False, fontsize=8, ncol=4, loc="upper left", bbox_to_anchor=(0, 1.25))
+    _w = wfills[(wfills.t >= _a) & (wfills.t <= _b)]
+    _ep = episodes[(episodes.t >= _a) & (episodes.t <= _b)]
+    for _t in _ep.t:
+        _r.axvline(_t, color="#eeeeee", lw=5, zorder=0)
+    for _y, _m in enumerate(models):
+        _g = _w[_w.model == _m]
+        for _code, (_c, _lab) in RC.items():
+            _h = _g[_g.reason == _code]
+            for _sd, _mk in (("B", "^"), ("S", "v")):
+                _x = _h[_h.side1 == _sd]
+                _r.scatter(_x.t, np.full(len(_x), _y), marker=_mk, s=70, color=_c, edgecolor="white", lw=0.5, zorder=3)
+        _r.text(_b + 0.3, _y, f"{len(_g)}", va="center", fontsize=8, color=MUTED)
+    _r.set_yticks(range(len(models)), models)
+    _r.set_ylim(len(models) - 0.4, -0.6)
+    _r.set_xlim(_a, _b + 1)
+    _r.set_xlabel("seconds into the 10-minute slice  (number on the right: fills in this window)")
+    _r.legend(handles=[Line2D([], [], marker="s", ls="", color=c, label=l) for c, l in RC.values()],
+              ncol=3, fontsize=7.5, frameon=False, loc="upper left", bbox_to_anchor=(0, -0.2))
+    _fig.tight_layout()
+    _short = {"q": "queue", "c": "cross", "m": "stale", "t": "through", "p": "est. queue", "l": "fill"}
+    _tab = _ep.copy()
+    _tab["t"] = _tab.t.round(3)
+    _tab["side"] = _tab.side.map({"B": "we buy", "S": "we sell"})
+    for _m in models:
+        _tab[_m] = _tab[_m].map(_short).fillna("-")
+    _n_l3 = int(_ep["l3"].notna().sum())
+    _n_t = int(_ep["touch"].notna().sum())
+    _both = int((_ep["l3"].notna() & _ep["touch"].notna()).sum())
+    _l3only = _ep[_ep["l3"].notna() & _ep["touch"].isna()]["l3"].value_counts()
+    mo.vstack([
+        _fig,
+        mo.md(f"""
+    In this window: {len(_ep)} market events filled at least one model. `l3` filled on {_n_l3},
+    `touch` on {_n_t}, both on {_both}. Where `l3` filled and `touch` did not, the `l3` reason was:
+    {', '.join(f'{RC[k][1]} {v}' for k, v in _l3only.items()) or 'none'}. Those are the fills
+    `touch` cannot see: with our quote at the best, `touch` waits for the opposite best to reach
+    our price, so a queue that clears by trading while the price stays put never fills it.
+    """),
+        mo.ui.table(_tab.rename(columns={"t": "seconds"}).reset_index(drop=True), selection=None,
+                    pagination=False, show_column_summaries=False),
+    ])
+    return
+
+
+@app.cell
+def _(INK, Line2D, MUTED, Patch, contract, fills, mo, np, plt):
+    _names = {"q": "queue reached us", "c": "opposite order crossed our price", "m": "taker: quote stale on arrival",
+              "t": "traded through our price", "p": "print used up the estimated queue"}
+    _f = fills[fills.reason.isin(list(_names)) & fills.model.isin(["l3", "l2-age"])].copy()
+    _sg = np.where(_f.side.str.upper().str[0] == "B", 1, -1)
+    _f["mk1s"] = _sg * (_f.mid2_1s - _f.mid2) / 2          # mid at fill -> mid 1 s later
+    _f["edge0"] = _sg * (_f.mid2 / 2 - _f.px)               # half spread earned (+) or paid (-) at the fill
+    _f["allin1s"] = _sg * (_f.mid2_1s / 2 - _f.px)          # fill price -> mid 1 s later = edge0 + mk1s
+    _g = (_f.groupby(["model", "reason"])
+            .agg(fills=("mk1s", "size"), edge_at_fill_ticks=("edge0", "mean"),
+                 mid_markout_1s_ticks=("mk1s", "mean"), all_in_1s_ticks=("allin1s", "mean"))
+            .round(3).reset_index())
+    _g["why"] = _g.reason.map(_names)
+    _r = _g[_g.model == "l3"].sort_values("fills", ascending=False).reset_index(drop=True)
+    # Waterfall per reason: start at 0, add the spread at the fill, add the mid move; the dot is all in.
+    _fig, _ax = plt.subplots(figsize=(9, 0.75 * len(_r) + 1.2))
+    for _y, _row in _r.iterrows():
+        _e, _m = _row.edge_at_fill_ticks, _row.mid_markout_1s_ticks
+        _ax.barh(_y - 0.17, _e, height=0.3, color="#9bbbe0")
+        _ax.barh(_y + 0.17, _m, left=_e, height=0.3, color="#f2a37a")
+        _ax.plot([_e, _e], [_y - 0.32, _y + 0.32], color=MUTED, lw=0.8)
+        _ax.plot(_e + _m, _y + 0.17, "o", color=INK, ms=7, zorder=3)
+        _ax.text(_e + _m + (0.03 if _e + _m >= 0 else -0.03), _y + 0.17, f"all in {_e + _m:+.2f}",
+                 va="center", ha="left" if _e + _m >= 0 else "right", fontsize=8.5, weight="bold")
+    _ax.set_yticks(range(len(_r)), [f"{w}\n({n:,} fills)" for w, n in zip(_r.why, _r.fills)], fontsize=8.5)
+    _ax.invert_yaxis()
+    _ax.axvline(0, color="#999999", lw=0.8)
+    _ax.set_xlabel("ticks per fill, order-level model (l3)")
+    _ax.legend(handles=[Patch(color="#9bbbe0", label="1. spread earned (+) or paid (-) at the fill"),
+                        Patch(color="#f2a37a", label="2. then the mid moves over 1 s"),
+                        Line2D([], [], marker="o", color=INK, ls="", label="= all in")],
+               frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(1.0, 1.0))
+    _ax.set_title(f"{contract}, whole run 12:00 to 20:00 UTC: why each fill happened, and what it was worth",
+                  loc="left", fontsize=10)
+    _fig.tight_layout()
+    mo.vstack([
+        mo.md("""
+    ## Why each fill happened, and what it was worth
+
+    The L3 simulator records a reason for every fill. A fill's value splits into two parts: the
+    spread earned or paid at the fill (fill price against the mid at that moment), plus how far
+    the mid moves over the next second. Their sum is the all-in markout. Read each row left to
+    right: the blue bar is step 1, the orange bar starts where blue ends and is step 2, the dot
+    is where you end up.
+    """),
+        _fig,
+        mo.md("""
+    In all three exported runs (each 12:00 to 20:00 UTC):
+
+    - **Queue fills** (the queue ahead of us cleared) earn the half spread at the fill (0.50 to
+      0.77 ticks across the three runs) and lose almost all of it within a second, so they end
+      near zero. The queue only clears when aggressive
+      orders keep hitting our price, and that one-way flow moves the price next: adverse
+      selection takes back the spread.
+    - **Crossing and stale-quote (taker) fills** pay the spread at the fill. The mid then moves
+      their way, but not by as much as they paid, so they lose all in. Against the mid alone
+      they look profitable, which is why a mid-only markout misleads for taker fills.
+    - **Traded-through fills** earn the half spread, but the price keeps going through our level.
+
+    The touch, through and queue rules report no reason (their fills are labelled `l`, L1 rules).
+
+    **Full sample.** The same split over all 85 days, open loop, quoting at the best (h = 0.5),
+    order-level model, 1 s all-in markout per contract (`results/l3/tables/open_loop_by_model.csv`,
+    after the audit rerun): 6E queue fills −0.019 ticks (550,211 of 790,482 contracts), crossing
+    −0.147 (163,253), stale quote −0.178 (60,794), traded through −0.766 (6,520). 6J: −0.031,
+    −0.168, −0.221 and −0.317. Queue fills are close to fair; the loss sits in taker-like fills,
+    and even queue fills earn less than a member fee. More in
+    `notebooks/l3/04_adverse_selection_and_latency.ipynb`.
+    """),
+        mo.ui.table(_g[["model", "why", "fills", "edge_at_fill_ticks", "mid_markout_1s_ticks", "all_in_1s_ticks"]],
+                    selection=None, pagination=False, show_column_summaries=False),
+    ])
+    return
+
+
+@app.cell
 def _(COL, MUTED, contract, day, loop, mo, models, np, plt, summary):
     _s = summary.set_index("model").loc[models]
     _fig, _axs = plt.subplots(1, 3, figsize=(12, 3.4))
@@ -148,7 +341,7 @@ def _(COL, MUTED, contract, day, loop, mo, models, np, plt, summary):
     _p = summary.iloc[0]
     mo.vstack([
         mo.md(f"""
-    ## Whole-run summary
+    ## Whole-run summary: fills, markouts and P&L per model
 
     Strategy settings from the run: h = {_p['h']} ticks (half-spread from the mid), skew {_p['skew']}, quote size
     {_p['size']}, position limit {_p['maxpos']}, family `{_p['family']}`; latencies: order entry
@@ -164,106 +357,13 @@ def _(COL, MUTED, contract, day, loop, mo, models, np, plt, summary):
 
 
 @app.cell
-def _(COL, contract, fills, mo, np, plt):
-    _names = {"q": "queue reached us", "c": "opposite order crossed our price", "m": "taker: quote stale on arrival",
-              "t": "traded through our price", "p": "print used up the estimated queue"}
-    _f = fills[fills.reason.isin(list(_names)) & fills.model.isin(["l3", "l2-age"])].copy()
-    _sg = np.where(_f.side.str.upper().str[0] == "B", 1, -1)
-    _f["mk1s"] = _sg * (_f.mid2_1s - _f.mid2) / 2          # mid at fill -> mid 1 s later
-    _f["edge0"] = _sg * (_f.mid2 / 2 - _f.px)               # half spread earned (+) or paid (-) at the fill
-    _f["allin1s"] = _sg * (_f.mid2_1s / 2 - _f.px)          # fill price -> mid 1 s later = edge0 + mk1s
-    _g = (_f.groupby(["model", "reason"])
-            .agg(fills=("mk1s", "size"), edge_at_fill_ticks=("edge0", "mean"),
-                 mid_markout_1s_ticks=("mk1s", "mean"), all_in_1s_ticks=("allin1s", "mean"))
-            .round(3).reset_index())
-    _g["why"] = _g.reason.map(_names)
-    _r = _g[_g.model == "l3"].reset_index(drop=True)
-    _fig, _ax = plt.subplots(figsize=(8.5, 3))
-    _y = np.arange(len(_r))
-    for _k, (_c, _lab, _col) in enumerate([("edge_at_fill_ticks", "half spread earned at the fill", "#9bbbe0"),
-                                           ("mid_markout_1s_ticks", "mid move over the next 1 s", "#f2a37a"),
-                                           ("all_in_1s_ticks", "all in: fill price to mid 1 s later", "#191919")]):
-        _ax.barh(_y + (_k - 1) * 0.27, _r[_c], height=0.26, color=_col, label=_lab)
-    _ax.set_yticks(_y, _r.why)
-    _ax.axvline(0, color="#999999", lw=0.8)
-    _ax.set_xlabel("ticks per fill, order-level model (l3)")
-    _ax.legend(frameon=False, fontsize=8, loc="lower right")
-    _ax.set_title(f"{contract}: why each fill happened, and what it was worth", loc="left", fontsize=10)
-    _fig.tight_layout()
-    mo.vstack([
-        mo.md("""
-    ## Why each fill happened
-
-    The L3 simulator records a reason for every fill. Each fill's value splits into two parts:
-    the half spread earned or paid at the fill (fill price against the mid), and how far the mid
-    moves over the next second. Their sum is the all-in markout.
-
-    In all three exported runs (three 10-minute slices):
-
-    - **Queue fills** (the queue ahead of us cleared) earn about half a tick at the fill and lose
-      about as much within a second. The all-in result is close to zero. The queue only clears
-      when aggressive orders keep hitting our price, and that one-way flow moves the price next,
-      so adverse selection takes back the spread.
-    - **Crossing and stale-quote (taker) fills** pay the spread at the fill. The mid then moves
-      their way or stays put, never by as much as they paid, so they lose all in. Measured
-      against the mid alone they look profitable, which is why a mid-only markout misleads for
-      taker fills.
-    - **Traded-through fills** earn the half spread, but the price keeps going through our level,
-      so they lose all in as well.
-
-    The same split holds over the full sample. Across all 85 days, open loop, join the best, the
-    1 s all-in markout is −0.019 ticks for 6E queue fills (550 thousand of 794 thousand
-    contracts), −0.147 for crossing, −0.172 for stale-quote and −0.769 for traded-through fills.
-    6J gives −0.031, −0.168, −0.219 and −0.319 (`results/l3/tables/open_loop_by_model.csv` in
-    PR #2). True queue fills are close to fair. The loss sits in stale quotes, and even queue
-    fills earn less than a member fee.
-
-    Over a whole day, these are the fills the L3 study (market-making-engine PR #2,
-    `docs/RESEARCH_LOG.md` entry 9) finds unprofitable when quoting at the best. No strategy
-    family survives member fees on its test set there.
-
-    These are counterfactual: no market impact, and implied and hidden liquidity are not in MBO.
-    The touch, through and queue rules report no reason.
-    """),
-        _fig,
-        mo.ui.table(_g[["model", "why", "fills", "edge_at_fill_ticks", "mid_markout_1s_ticks", "all_in_1s_ticks"]], selection=None, pagination=False,
-                    show_column_summaries=False),
-    ])
-    return
-
-
-@app.cell
 def _(mo):
     mo.md(r"""
-    ## Synchronised replay: the same ten minutes under every model
+    ### One event up close: the queue estimates
 
-    Top: best bid and offer and our bid quote. Bottom: cumulative fills in the window, per model.
-    Below, pick one event to see the queue estimates up close. In an open-loop run every model has the same
-    quotes at the same times, so any difference is the fill model alone.
+    Pick an event to compare what each queue model thinks is ahead of our bid. Default: the event
+    where `queue-behind` and `l3` disagree most.
     """)
-    return
-
-
-@app.cell
-def _(COL, ev, fills, mo, models, np, plt, w0, w1):
-    _l3 = ev["l3"]
-    _t = (_l3.ts_ns - w0) / 1e9
-    _fig, _axs = plt.subplots(2, 1, figsize=(11, 5), sharex=True)
-    _axs[0].step(_t, _l3.bid1_px, where="post", color="#0b3d91", lw=1, label="best bid")
-    _axs[0].step(_t, _l3.ask1_px, where="post", color="#8a2c00", lw=1, label="best offer")
-    _axs[0].step(_t, _l3.qbid_px, where="post", color="#191919", lw=1.5, ls="--", label="our bid")
-    _axs[0].set_ylabel("price (ticks)")
-    _axs[0].legend(frameon=False, fontsize=8, ncol=3)
-    _f = fills[(fills.ts_ns >= w0) & (fills.ts_ns <= w1)]
-    for _m in models:
-        _g = _f[_f.model == _m].sort_values("ts_ns")
-        _axs[1].step(np.r_[0, (_g.ts_ns - w0) / 1e9, (w1 - w0) / 1e9], np.r_[0, np.arange(1, len(_g) + 1), len(_g)],
-                     where="post", color=COL[_m], lw=2 if _m == "l3" else 1.2, label=f"{_m} ({len(_g)})")
-    _axs[1].set_ylabel("fills in window")
-    _axs[1].set_xlabel("seconds into the window")
-    _axs[1].legend(frameon=False, fontsize=8, ncol=3)
-    _fig.tight_layout()
-    _fig
     return
 
 

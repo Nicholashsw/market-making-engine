@@ -417,3 +417,117 @@ def depth_grid(snap, ev, step_ns=1_000_000_000, n_ticks=12, tick=50_000):
         b.apply(act, side, int(px), int(sz), int(oid))
     return (pd.DataFrame(rows, columns=["ts_ns", "price", "side", "size"]),
             pd.DataFrame(tops, columns=["ts_ns", "bid_px", "ask_px"]))
+
+
+# ------------------------------------------------------------------ one order's queue, event by event
+
+def queue_story(snap, ev, join_ns, side, tick, max_frames=80):
+    """Follow a hypothetical 1-contract order joining the best on `side` at join_ns, one frame per
+    exchange event that touches our price (same side, or a trade at our price), until it fills or
+    max_frames. Same order-level rules as `track_order`. Each frame: the event in words, our queue
+    before and after it as [(order_id, size, role)] with role 'ahead' / 'us' / 'behind' (front
+    first), contracts ahead, and the top five prices per side after the event."""
+    b = Book.from_snapshot(snap)
+    US = -1
+    frames, ahead, mypx, filled, pend = [], set(), None, False, {}
+
+    def level():
+        q = b.level(side, mypx)
+        a = [(o, s, "ahead") for o, s in q if o in ahead]
+        return a + [(US, 1, "us")] + [(o, s, "behind") for o, s in q if o not in ahead]
+
+    def ladder():
+        out = []
+        for s, rev in (("A", False), ("B", True)):
+            out += [(s, p, b.depth(s, p), len(b.queues[s][p])) for p in sorted(b.queues[s], reverse=rev)[:5]]
+        return out
+
+    def n_ahead():
+        return sum(b.orders[o][2] for o in ahead if o in b.orders)
+
+    sname = {"B": "bid", "A": "offer"}[side]
+    for i, (ts, act, sd, px, sz, oid) in enumerate(zip(ev.ts_recv, ev.action, ev.side, ev.price, ev["size"], ev.order_id)):
+        px, sz, oid = int(px), int(sz), int(oid)
+        if mypx is None and ts >= join_ns:
+            mypx = b.best(side)
+            ahead = {o for o, _ in b.level(side, mypx)}
+            frames.append({"i": i, "ts_ns": int(ts), "what": f"We join the {sname} at {mypx * PX:.5f} with 1 contract: "
+                           f"{n_ahead()} contracts in {len(ahead)} orders are ahead of us.",
+                           "kind": "join", "actor": None, "before": None, "after": level(),
+                           "ahead": n_ahead(), "ladder": ladder(), "px": mypx})
+
+        if mypx is None:
+            b.apply(act, sd, px, sz, oid)
+            continue
+        at_or_through = px <= mypx if side == "B" else px >= mypx
+        ours = ((sd == side and px == mypx and act != "T")
+                or (act == "T" and sd in "AB" and sd != side and at_or_through)    # sell into our bid, or through it
+                or (act in "AM" and sd != side and at_or_through)                   # opposite order reaches our price
+                or (act in "CM" and oid in b.orders and b.orders[oid][0] == side and b.orders[oid][1] == mypx))
+        if not ours or (act == "F" and sd != side):
+            b.apply(act, sd, px, sz, oid)
+            continue
+        if act in "CM" and pend.get(oid, 0) > 0:  # the exchange applying a fill we already applied
+            pend[oid] = pend[oid] - sz if act == "C" else 0
+            if act == "M":
+                b.apply(act, sd, px, sz, oid)
+            continue
+        before, a0 = level(), n_ahead()
+        o = b.orders.get(oid)
+        where = "ahead of us" if oid in ahead else "behind us"
+        tag = f"Order ..{oid % 1000:03d}"
+        if act == "T":
+            who = "A buyer lifts" if sd == "B" else "A seller hits"
+            if px != mypx or a0 == 0:
+                txt = (f"{who} {sz} through our price at {px * PX:.5f}: the level is gone, we are filled." if px != mypx else
+                       f"{who} {sz} at our price with nothing left ahead of us: we are filled.")
+                filled = True
+            else:
+                txt = f"{who} {sz} at our price. The exchange fills the front of the queue first."
+        elif act == "F":
+            if oid in ahead:
+                txt = f"{tag} ({where}) is filled for {sz}."
+            elif a0 == 0:
+                txt, filled = f"{tag}, behind us, is filled for {sz}: nothing was left ahead of us, so that contract is ours. We are filled.", True
+            else:
+                txt, filled = (f"{tag}, behind us, is filled for {sz} while {a0} contracts are still counted ahead of us. Strict "
+                               "FIFO would have filled us first, so we count it as our fill; the exchange skipped those orders "
+                               "(one of the rare non-FIFO fills, see the cross-checks).", True)
+        elif act == "A":
+            if sd != side:
+                txt, filled = f"{tag} arrives on the other side at our price for {sz}: it trades with us, we are filled.", True
+            else:
+                txt = f"{tag} joins at our price for {sz}: it goes to the back, behind us. Nothing changes for us."
+        elif act == "C":
+            txt = f"{tag} cancels {min(sz, o[2]) if o else sz} ({where})."
+        else:  # M
+            if sd != side:
+                txt, filled = f"{tag} on the other side moves to our price for {sz}: it trades with us, we are filled.", True
+            elif o is None or o[1] != mypx:
+                txt = f"{tag} moves to our price with {sz}: it joins behind us."
+            elif px != mypx:
+                txt = f"{tag} ({where}) moves its price away: it leaves our queue."
+            elif sz <= o[2]:
+                txt = f"{tag} ({where}) cuts its size from {o[2]} to {sz}: it keeps its place."
+            else:
+                txt = f"{tag} ({where}) raises its size from {o[2]} to {sz}: it loses its place and goes to the back, behind us."
+        if act == "F" or filled:
+            if act == "F" and o is not None and not filled:
+                b.apply("C", sd, px, sz, oid)
+                pend[oid] = pend.get(oid, 0) + sz
+            lost = False
+        else:
+            lost = b.apply(act, sd, px, sz, oid)
+        if oid in ahead and (lost or oid not in b.orders):
+            ahead.discard(oid)
+        a1 = n_ahead()
+        if a1 != a0 and not filled:
+            txt += f" Ahead of us: {a0} -> {a1}."
+        elif not filled and act in "ACMF":
+            txt += f" Still {a1} ahead."
+        kind = "fill" if filled else {"T": "trade", "F": "fill msg", "A": "add", "C": "cancel", "M": "modify"}[act]
+        frames.append({"i": i, "ts_ns": int(ts), "what": txt, "kind": kind, "actor": oid, "before": before,
+                       "after": level(), "ahead": a1, "ladder": ladder(), "px": mypx})
+        if filled or len(frames) >= max_frames:
+            break
+    return frames

@@ -64,12 +64,6 @@ def _(mo):
     order-by-order tracker (`l3.track_order`) on the same 6EH4 slice as notebook 01 (17 January
     2024, 14:30 to 14:40 UTC). The order-level tracker is a **notebook reconstruction**: it is not the
     engine, and the engine's own order-level fill model is not built or validated yet.
-
-    **Order-level rule.** Orders resting at our price when we arrive are ahead; later arrivals are
-    behind. An order ahead that modifies up or changes price moves behind us. A fill message on an
-    order behind us is volume that would have reached us first, so it fills us. A trade through our
-    price, or an opposite order arriving at our price, fills us too. The hypothetical order does
-    not change anyone else's behaviour: no market impact.
     """)
     return
 
@@ -149,93 +143,35 @@ def _(TICK, ev, l3, np, pd, snap, t0_ns, tob):
 
 
 @app.cell
-def _(H, MODELS, mo, np, pd, study):
-    _s = study
-    _tot = _s.ahead_x_secs.sum()
-    tbl = pd.DataFrame({
-        "model": ["order-level (notebook)", *MODELS],
-        "mean contracts ahead while waiting": [_tot / _s.secs_unfilled.sum()] + [
-            (_tot + _s[f"err_x_secs_{m}"].sum()) / _s.secs_unfilled.sum() for m in MODELS],
-        "bias vs order-level (contracts)": [0.0] + [_s[f"err_x_secs_{m}"].sum() / _s.secs_unfilled.sum() for m in MODELS],
-        "mean abs error (contracts)": [0.0] + [_s[f"abserr_x_secs_{m}"].sum() / _s.secs_unfilled.sum() for m in MODELS],
-        f"filled within {H} s": [_s.t_fill.notna().mean()] + [_s[f"t_fill_{m}"].notna().mean() for m in MODELS],
-        "median seconds to fill": [_s.t_fill.median()] + [_s[f"t_fill_{m}"].median() for m in MODELS],
-        "fills >1 s from order-level": [0] + [int((np.abs(_s[f"t_fill_{m}"] - _s.t_fill) > 1).sum()) for m in MODELS],
-    }).round(2)
-    _fl = _s[["traded ahead of us", "cancelled ahead of us", "ahead lost priority (moved behind us)",
-              "joined behind us", "cancelled behind us"]].sum()
-    _canc = _fl["cancelled ahead of us"] + _fl["cancelled behind us"]
-    share_cancel_ahead = _fl["cancelled ahead of us"] / _canc
-    share_queue_ahead = _tot / (_tot + _s.behind_x_secs.sum())
-    how = _s.how.fillna(f"not filled in {H} s").value_counts()
-    off_share = _s.secs_off_best.sum() / _s.secs_unfilled.sum()
-    off_err = {m: _s[f"abserr_x_secs_off_{m}"].sum() / _s[f"abserr_x_secs_{m}"].sum() for m in MODELS}
-    mk = _s.dropna(subset=["how"]).groupby("how")["markout_10s_ticks"].agg(["count", "mean"]).round(2)
-    bias_b = tbl.iloc[1, 2]
-    bias_p = tbl.iloc[2, 2]
-    mean_true = tbl.iloc[0, 1]
-    mo.vstack([
-        mo.md(f"""
-    ## Result on 200 placements (1 contract, at the best, zero latency, {H} s each)
-
-    One placement every 5 seconds from 14:30:30 to 14:38:45, on the bid and on the offer. Queue
-    figures are time-weighted over the seconds each order waited.
-    """),
-        mo.ui.table(tbl, selection=None, pagination=False, show_column_summaries=False),
-        mo.md(f"""
-    **Bias.** While waiting, the order had on average **{mean_true:.1f} contracts** ahead of it.
-    `queue-behind` put it at {mean_true + bias_b:.1f} ({bias_b:+.1f}); `queue-proportional` at
-    {mean_true + bias_p:.1f} ({bias_p:+.1f}). The truth sits between the two rules here.
-
-    **Where the error comes from.** The engine updates its estimate only from the top of book. When
-    the price moves away and our price is no longer the best, it cannot see our level and freezes
-    the estimate; the order book keeps changing underneath. Our price was not the best for
-    {off_share:.0%} of the waiting time, and that time carries {off_err['queue-behind']:.0%} of
-    `queue-behind`'s absolute error and {off_err['queue-proportional']:.0%} of `queue-proportional`'s.
-
-    **Where the cancels came from.** Of {_canc:,.0f} contracts cancelled at our price while these
-    orders waited, {share_cancel_ahead:.0%} were ahead of us, while on average {share_queue_ahead:.0%}
-    of the resting size at our price was ahead of us. `queue-proportional` assumes those two shares
-    are equal; `queue-behind` assumes the first is zero. Over the same orders, the volume
-    traded ahead was {_fl['traded ahead of us']:,.0f} contracts and orders ahead that lost priority
-    moved {_fl['ahead lost priority (moved behind us)']:,.0f} contracts behind us.
-
-    **Fills.** Whether and when a 1-contract order filled barely depends on the rule here: the
-    columns for fill share and median time agree closely. How these orders filled
-    (order-level): {', '.join(f'{k}: {v}' for k, v in how.items())}.
-    """),
-        mo.md("**Mid move 10 s after the fill, in ticks, signed so positive is good for us** "
-              "(order-level fills, by how they filled; overlapping placements, so not independent):"),
-        mo.ui.table(mk.reset_index().rename(columns={"how": "how it filled", "count": "fills",
-                                                     "mean": "mean markout 10 s (ticks)"}),
-                    selection=None, pagination=False, show_column_summaries=False),
-    ])
-    return bias_b, bias_p, how, mean_true, mk, off_err, off_share, share_cancel_ahead, share_queue_ahead, tbl
-
-
-@app.cell
 def _(mo):
     mo.md(r"""
     ## One order, step by step
 
     Choose when and where the hypothetical order goes. The chart follows contracts ahead of it
-    under the three models; the bars below show where the queue ahead went. Default: the
-    placement from the study above where `queue-behind` was furthest from the order-level count
-    (an illustration of the gap, not a typical case; the table above is the typical case).
+    under the three models; the bars below show where the queue ahead went. Default: the one of
+    the 200 placements studied below that filled within 60 s, the one where `queue-behind` was
+    furthest from the order-level count (an illustration of the gap, not a typical case; the table
+    further down is the typical case).
+
+    **Order-level rule.** Orders resting at our price when we arrive are ahead; later arrivals are
+    behind. An order ahead that modifies up or changes price moves behind us. A fill message on an
+    order behind us is volume that would have reached us first, so it fills us. A trade through our
+    price, or an opposite order arriving at our price, fills us too. No market impact: our order
+    never changes anyone else's behaviour. Notebook 01 replays this rule message by message.
     """)
     return
 
 
 @app.cell
 def _(MODELS, mo, study):
-    _w = study.assign(e=study[f"abserr_x_secs_{MODELS[0]}"]).sort_values("e").iloc[-1]
+    _w = study[study.t_fill.notna()].assign(e=lambda d: d[f"abserr_x_secs_{MODELS[0]}"]).sort_values("e").iloc[-1]
     join_s = mo.ui.slider(0, 540, value=int(_w.join_s), step=1, label="order decided at (s after 14:30:00)", show_value=True)
-    side = mo.ui.radio({"bid (buy)": "B", "offer (sell)": "A"}, value="bid (buy)" if _w.side == "B" else "offer (sell)", label="side")
+    side = mo.ui.radio({"bid (buy)": "B", "offer (sell)": "A"}, value="bid (buy)" if _w.side == "B" else "offer (sell)", label="side", inline=True)
     behind = mo.ui.slider(0, 3, value=0, label="ticks behind the best", show_value=True)
     qty = mo.ui.slider(1, 50, value=1, label="order size (contracts)", show_value=True)
     latency = mo.ui.dropdown({"0": 0, "0.1 ms": 100_000, "1 ms": 1_000_000, "10 ms": 10_000_000,
                               "100 ms": 100_000_000, "1 s": 1_000_000_000}, value="0", label="latency to the exchange")
-    mo.vstack([mo.hstack([join_s, side]), mo.hstack([behind, qty, latency])])
+    mo.vstack([mo.hstack([join_s, side], justify="start", gap=2), mo.hstack([behind, qty, latency], justify="start", gap=2)])
     return behind, join_s, latency, qty, side
 
 
@@ -253,7 +189,7 @@ def _(COL, H, MODELS, TICK, behind, ev, join_s, l3, latency, mo, np, plt, qty, s
     for _j in np.flatnonzero(_off):
         _a1.axvspan(_x[_j], _x[_j + 1], color="#e6e6e6", lw=0, zorder=0)
     _a1.set_ylabel("contracts ahead of us")
-    _a1.legend(frameon=False, fontsize=9)
+    _a1.legend(frameon=False, fontsize=9, loc="upper right")
     _a1.set_title(f"{'Buy' if side.value == 'B' else 'Sell'} {qty.value} @ {info['px'] * 1e-9:.5f}, "
                   f"arrives {join_s.value + latency.value / 1e9:.4f} s after 14:30:00 with {info['ahead_at_join']} contracts "
                   f"({info['orders_ahead_at_join']} orders) ahead. Grey: our price is not the best", fontsize=10, loc="left")
@@ -287,8 +223,80 @@ def _(COL, H, MODELS, TICK, behind, ev, join_s, l3, latency, mo, np, plt, qty, s
                   f"{_f['cancelled behind us']} were cancelled behind us", fontsize=10, loc="left")
     _fig2.tight_layout()
     _how = info["how"] or "not filled within 120 s"
-    mo.vstack([_fig, mo.md(f"**How it filled (order-level):** {_how}."), _fig2])
+    _w = np.diff(np.r_[tr.dt.to_numpy(), 120.0])
+    _pre = (tr.fill_qty < qty.value).to_numpy()
+    _offs = _w[_off & _pre].sum() / max(_w[_pre].sum(), 1e-9)
+    _note = (f"Before the order-level fill, our price was not the best (grey) for {_offs:.0%} of the time. "
+             "In the grey the engine's two rules cannot see our level and their estimates freeze, while the "
+             "order-level count keeps moving.")
+    mo.vstack([_fig, mo.md(f"**How it filled (order-level):** {_how}. {_note}"), _fig2])
     return info, tr
+
+
+@app.cell
+def _(H, MODELS, mo, np, pd, study):
+    _s = study
+    _tot = _s.ahead_x_secs.sum()
+    tbl = pd.DataFrame({
+        "model": ["order-level (notebook)", *MODELS],
+        "ahead while waiting": [_tot / _s.secs_unfilled.sum()] + [
+            (_tot + _s[f"err_x_secs_{m}"].sum()) / _s.secs_unfilled.sum() for m in MODELS],
+        "bias": [0.0] + [_s[f"err_x_secs_{m}"].sum() / _s.secs_unfilled.sum() for m in MODELS],
+        "mean abs error": [0.0] + [_s[f"abserr_x_secs_{m}"].sum() / _s.secs_unfilled.sum() for m in MODELS],
+        f"filled in {H} s": [_s.t_fill.notna().mean()] + [_s[f"t_fill_{m}"].notna().mean() for m in MODELS],
+        "median s to fill": [_s.t_fill.median()] + [_s[f"t_fill_{m}"].median() for m in MODELS],
+        "fill >1 s off": [0] + [int((np.abs(_s[f"t_fill_{m}"] - _s.t_fill) > 1).sum()) for m in MODELS],
+    }).round(2)
+    _fl = _s[["traded ahead of us", "cancelled ahead of us", "ahead lost priority (moved behind us)",
+              "joined behind us", "cancelled behind us"]].sum()
+    _canc = _fl["cancelled ahead of us"] + _fl["cancelled behind us"]
+    share_cancel_ahead = _fl["cancelled ahead of us"] / _canc
+    share_queue_ahead = _tot / (_tot + _s.behind_x_secs.sum())
+    how = _s.how.fillna(f"not filled in {H} s").value_counts()
+    off_share = _s.secs_off_best.sum() / _s.secs_unfilled.sum()
+    off_err = {m: _s[f"abserr_x_secs_off_{m}"].sum() / _s[f"abserr_x_secs_{m}"].sum() for m in MODELS}
+    mk = _s.dropna(subset=["how"]).groupby("how")["markout_10s_ticks"].agg(["count", "mean"]).round(2)
+    bias_b = tbl.iloc[1, 2]
+    bias_p = tbl.iloc[2, 2]
+    mean_true = tbl.iloc[0, 1]
+    mo.vstack([
+        mo.md(f"""
+    ## Result on 200 placements (1 contract, at the best, zero latency, {H} s each)
+
+    One placement every 5 seconds from 14:30:30 to 14:38:45, on the bid and on the offer. Queue
+    figures are in contracts, time-weighted over the seconds each order waited. Bias = rule minus
+    order-level; last column = placements whose first fill differs by more than 1 s.
+    """),
+        mo.ui.table(tbl, selection=None, pagination=False, show_column_summaries=False),
+        mo.md(f"""
+    **Bias.** While waiting, the order had on average **{mean_true:.1f} contracts** ahead of it.
+    `queue-behind` put it at {mean_true + bias_b:.1f} ({bias_b:+.1f}); `queue-proportional` at
+    {mean_true + bias_p:.1f} ({bias_p:+.1f}). The truth sits between the two rules here.
+
+    **Where the error comes from.** The engine updates its estimate only from the top of book. When
+    the price moves away and our price is no longer the best, it cannot see our level and freezes
+    the estimate; the order book keeps changing underneath. Our price was not the best for
+    {off_share:.0%} of the waiting time, and that time carries {off_err['queue-behind']:.0%} of
+    `queue-behind`'s absolute error and {off_err['queue-proportional']:.0%} of `queue-proportional`'s.
+
+    **Where the cancels came from.** Of {_canc:,.0f} contracts cancelled at our price while these
+    orders waited, {share_cancel_ahead:.0%} were ahead of us, while on average {share_queue_ahead:.0%}
+    of the resting size at our price was ahead of us. `queue-proportional` assumes those two shares
+    are equal; `queue-behind` assumes the first is zero. Over the same orders, the volume
+    traded ahead was {_fl['traded ahead of us']:,.0f} contracts and orders ahead that lost priority
+    moved {_fl['ahead lost priority (moved behind us)']:,.0f} contracts behind us.
+
+    **Fills.** Whether and when a 1-contract order filled barely depends on the rule here: the
+    columns for fill share and median time agree closely. How these orders filled
+    (order-level): {', '.join(f'{k}: {v}' for k, v in how.items())}.
+    """),
+        mo.md("**Mid move 10 s after the fill, in ticks, signed so positive is good for us** "
+              "(order-level fills, by how they filled; overlapping placements, so not independent):"),
+        mo.ui.table(mk.reset_index().rename(columns={"how": "how it filled", "count": "fills",
+                                                     "mean": "mean markout 10 s (ticks)"}),
+                    selection=None, pagination=False, show_column_summaries=False),
+    ])
+    return bias_b, bias_p, how, mean_true, mk, off_err, off_share, share_cancel_ahead, share_queue_ahead, tbl
 
 
 @app.cell
