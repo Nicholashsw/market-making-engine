@@ -142,7 +142,7 @@ Databento MBO (.dbn.zst, per UTC day)
 - **Identical inputs.** Every model sees the same records in the same order. In open-loop runs one
   strategy sends the same orders to every model; in closed-loop runs each model has its own
   strategy and inventory. The L1 feed the old rules see is checked byte for byte against the
-  published one (`tools/l3_study.py validate`).
+  one `tools/mbo_feed.py` wrote from the same data (`tools/l3_study.py validate`).
 - **Counterfactual fills.** A hypothetical order gets a priority key between the orders already at
   its price and those that arrive later. It fills when a historical fill hits an order behind it,
   when a fill happens at a worse price on its side, or when an opposite order rests at a price

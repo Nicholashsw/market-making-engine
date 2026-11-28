@@ -207,7 +207,7 @@ fig.tight_layout(); save(fig, "02_queue_ahead_by_model.png")'''),
 run("03_execution_models.ipynb", [
 md("# 03 Execution models\nHow far each fill model is from what really happened (the shadow test on real orders) and from the L3 model (the open-loop test on identical hypothetical orders). Models: touch, through, queue-behind, queue-proportional, l2-uniform, l2-prob, l2-age and l3."),
 "SETUP",
-md("## Shadow test: real orders copied into each model\nEvery tenth real order that joined the best price is copied into each model. *Missed* = the order really filled, the model says no. *False* = the model fills an order that really did not (share of unfilled orders). Top row: all days; bottom row: test set (July-August) only."),
+md("## Shadow test: real orders copied into each model\nEvery tenth real order that joined the best price is copied into each model. *Missed* = the order really filled, the model says no. *False* = the model fills an order that really did not (share of unfilled orders). Top row: all days; bottom row: test set (July-August) only.\n\n**L3 in this test cannot miss:** its copy sits directly in front of the real order, so the real order's own fill always fills it. Its false fills only count the FIFO exceptions (same-event cancels). The evidence for L3 is the head-of-queue test in notebook 01, not this chart."),
 code('''sh = pd.read_csv(TAB / "shadow_by_model.csv")
 print("splits:", sh.split.unique().tolist(), "| NaN columns:", sh.isna().sum()[lambda s: s > 0].to_dict())
 def grouped(ax, df, col, scale=1.0, zero=None):
@@ -235,7 +235,7 @@ for r, s in enumerate(["all", "test"]):
     grouped(axes[r, 2], d, "ahead_bias", zero=0); axes[r, 2].set_title(f"queue-ahead bias ({s})"); axes[r, 2].set_ylabel("contracts")
 axes[0, 0].legend(title="product")
 fig.tight_layout(); save(fig, "03_shadow_qty_ahead.png")'''),
-md("## Open loop: identical hypothetical orders in every model\nThe same join-the-best quotes are given to every model; L3 is the reference. Config h0.5 joins the best price, h1.5 sits one tick behind it. Panels: orders filled relative to L3 (1 = same as L3), false fills and missed fills as a share of L3 filled orders.\n\n**Note:** for config h1.5 the `ahead_mae` and `ahead_bias` of queue-behind and queue-proportional hold a placeholder value (of the order of 1e18) and are invalid. They are blanked in the code and not plotted anywhere."),
+md("## Open loop: identical hypothetical orders in every model\nThe same join-the-best quotes are given to every model; L3 is the reference (justified by the head-of-queue test in notebook 01, not by the shadow test). Config h0.5 joins the best price, h1.5 sits one tick behind it. Panels: orders filled relative to L3 (1 = same as L3), false fills and missed fills as a share of L3 filled orders.\n\n**Note:** an earlier run stored a placeholder (about 1e18) for the queue-ahead error of the two queue rules at h1.5 when their position was unknown; the code below checks that none is left."),
 code('''ol = pd.read_csv(TAB / "open_loop_by_model.csv")
 ol["model"] = ol.model.map(norm)
 bad = ol[(ol.ahead_mae.abs() > 1e6) | (ol.ahead_bias.abs() > 1e6)]

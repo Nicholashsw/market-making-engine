@@ -7,7 +7,8 @@
 //
 //   L1Model      the four original rules (touch, through, queue-behind, queue-proportional),
 //                run unchanged through ExchangeSimulator on the top of book and trade prints
-//                derived from the L3 book (identical to the published L1 feed).
+//                derived from the L3 book (same content as the L1 feed of tools/mbo_feed.py,
+//                but stamped with exchange time ts_event instead of capture time ts_recv).
 //   L2ProbModel  size at every price level plus trade prints, no order IDs. Queue ahead starts
 //                at the size displayed at the order's price (any level, not only the best);
 //                prints at the price consume it; a fall in size not explained by prints is a
@@ -35,6 +36,7 @@
 #include "ExchangeSimulator.hpp"
 #include <memory>
 #include <optional>
+#include <unordered_map>
 #include <string>
 #include <vector>
 
@@ -112,7 +114,7 @@ public:
     bool live(OrderId id) const override;
 
 private:
-    struct R { SimOrder o; Qty leaves; double ahead; Qty level; Qty printed; Timestamp ts; };
+    struct R { SimOrder o; Qty leaves; double ahead; Qty level; Qty printed; Timestamp ts; Qty cross_used = 0; };
     void fill(R& r, Qty q, Timestamp ts, char why);
     CancelCdf cdf_;
     double rho_;
@@ -133,13 +135,20 @@ public:
     std::uint64_t key(OrderId id) const;
 
 private:
-    struct R { SimOrder o; Qty leaves; std::uint64_t key; };
+    struct R {
+        SimOrder o; Qty leaves; std::uint64_t key;
+        std::unordered_map<std::uint64_t, Qty> cross_used{};   // opposite order -> size already matched
+    };
     void fill(R& r, Qty q, Timestamp ts, char why);
     std::vector<R> rest_;
 };
 
-// Fills an order immediately if it crosses the opposite best on arrival (taker at that price).
-// Returns true if it did.
-bool fill_if_marketable(const SimOrder& o, Timestamp ts, const L3Book& book, std::vector<SimFill>& out);
+// An order that crosses the opposite best on arrival takes liquidity: it walks the opposite levels
+// at or better than its limit, filling at each level's price up to its displayed size. Returns the
+// quantity filled; the rest rests.
+Qty take_liquidity(const SimOrder& o, Timestamp ts, const L3Book& book, std::vector<SimFill>& out);
+
+// Displayed size on the side opposite `s` at prices that cross or touch `px`.
+Qty opposite_size_at_or_through(Side s, Price px, const L3Book& book);
 
 } // namespace lmm

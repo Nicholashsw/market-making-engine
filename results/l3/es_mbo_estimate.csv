@@ -1,0 +1,10 @@
+request,sessions,mbp1_records,scenario,est_mbo_gb,usd_per_gb,est_cost_usd
+all_21_sessions,21,116972662,low_R2.39_6E_median,15.66,1.676,26.24
+all_21_sessions,21,116972662,mid_R6.02_fx_max,39.43,1.676,66.11
+all_21_sessions,21,116972662,high_R10_assumed,65.5,1.676,109.81
+pilot_1_session_20261016,1,8907105,low_R2.39_6E_median,1.19,1.676,2.0
+pilot_1_session_20261016,1,8907105,mid_R6.02_fx_max,3.0,1.676,5.03
+pilot_1_session_20261016,1,8907105,high_R10_assumed,4.99,1.676,8.36
+pilot_3_sessions_first3,3,11499651,low_R2.39_6E_median,1.54,1.676,2.58
+pilot_3_sessions_first3,3,11499651,mid_R6.02_fx_max,3.88,1.676,6.5
+pilot_3_sessions_first3,3,11499651,high_R10_assumed,6.44,1.676,10.8

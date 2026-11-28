@@ -1,9 +1,11 @@
 // Quoting experiments on the MBO replay: `l3_replay quote key=value ...`.
 //
 // Two clocks. The exchange orders events by ts_event. The strategy sees an event at its
-// Databento capture time ts_recv plus feed_ns, decides at once, and its order or cancel reaches
+// Databento capture time ts_recv plus feed_ns (once per packet: records sharing a ts_recv are
+// seen together), decides at once, and its order or cancel reaches
 // the exchange entry_ns (cancel_ns) later, where it is inserted before the first record with a
-// ts_event at or after that time. Fills reach the strategy fill_ns after the exchange time.
+// ts_event at or after that time. A fill notice reaches the strategy fill_ns after the capture time
+// of the record that produced the fill. The window-end close walks the displayed book.
 //
 // loop=open   one strategy whose quotes do not depend on fills; every model gets the same
 //             orders and cancels at the same times, so models differ only in how they fill.
@@ -211,8 +213,24 @@ int quote_main(int argc, char** argv) {
             std::int64_t m2 = mid2();
             if (m2 == kNone) continue;
             a.pnl_mid_end = a.cash + static_cast<double>(a.pos) * m2 / 2.0;
-            if (a.pos > 0) { a.cash += static_cast<double>(a.pos * book.best_bid()); a.liq_cost += a.pos * (m2 / 2.0 - book.best_bid()); }
-            if (a.pos < 0) { a.cash += static_cast<double>(a.pos * book.best_ask()); a.liq_cost += -a.pos * (book.best_ask() - m2 / 2.0); }
+            // Close the position against the displayed book, level by level (no latency).
+            Qty left = std::llabs(a.pos);
+            Side hit = a.pos > 0 ? Side::Buy : Side::Sell;   // a long position sells into the bids
+            Price last_px = 0;
+            for (auto [px, sz] : book.top(hit, 50)) {
+                if (left == 0) break;
+                Qty q = std::min(left, sz);
+                double signed_q = a.pos > 0 ? static_cast<double>(q) : -static_cast<double>(q);
+                a.cash += signed_q * static_cast<double>(px);
+                a.liq_cost += static_cast<double>(q) * std::abs(m2 / 2.0 - static_cast<double>(px));
+                left -= q;
+                last_px = px;
+            }
+            if (left > 0) {   // deeper than the levels read: the rest at the last price seen
+                double signed_q = a.pos > 0 ? static_cast<double>(left) : -static_cast<double>(left);
+                a.cash += signed_q * static_cast<double>(last_px);
+                a.liq_cost += static_cast<double>(left) * std::abs(m2 / 2.0 - static_cast<double>(last_px));
+            }
             a.liq_contracts = std::llabs(a.pos);
             a.contracts += a.liq_contracts;
             a.pos = 0;
@@ -275,7 +293,10 @@ int quote_main(int argc, char** argv) {
         }
     };
 
-    for (const auto& r : recs) {
+    for (std::size_t i = 0; i < recs.size(); ++i) {
+        const auto& r = recs[i];
+        // Records captured in one packet share ts_recv; the strategy sees the packet at once.
+        const bool packet_end = i + 1 == recs.size() || recs[i + 1].ts_recv != r.ts_recv;
         const auto te = static_cast<Timestamp>(r.ts_event);
         if (!ended && r.ts_recv >= w1) { end_session(); ended = true; }
         while (!acts.empty() && acts.top().t <= te) {
@@ -322,7 +343,9 @@ int quote_main(int argc, char** argv) {
                 a.f.push_back(FillRec{f.ts, side, f.px, f.qty, mid2(), {kNone, kNone, kNone, kNone}, f.reason});
                 for (int h = 0; h < 4; ++h) marks.push(Mark{f.ts + kHorizons[h], k, a.f.size() - 1, h});
                 a.inv_max = std::max(a.inv_max, std::llabs(a.pos));
-                if (!open) notes.push(Note{f.ts + fill_ns, seq++, k, f});
+                // The fill notice reaches the strategy fill_ns after the capture time of the
+                // record that produced it: the same clock as the market data it sees.
+                if (!open) notes.push(Note{static_cast<Timestamp>(r.ts_recv) + fill_ns, seq++, k, f});
             }
             models[k]->fills.clear();
         }
@@ -337,7 +360,7 @@ int quote_main(int argc, char** argv) {
             for (LiveOrder* lo : {&st.bid, &st.ask})
                 if (lo->live && lo->id == n.f.id && (lo->leaves -= n.f.qty) <= 0) lo->live = false;
         }
-        if (r.ts_recv < w0 || !(r.flags & kFlagLast) || !book.has_bid() || !book.has_ask()) continue;
+        if (r.ts_recv < w0 || !(r.flags & kFlagLast) || !packet_end || !book.has_bid() || !book.has_ask()) continue;
         if (book.best_bid() >= book.best_ask()) continue;
         BookView v{book.best_bid(), book.best_ask(), book.level_total(Side::Buy, book.best_bid()),
                    book.level_total(Side::Sell, book.best_ask())};

@@ -28,16 +28,28 @@ void erase_done(V& v) {
 
 } // namespace
 
-bool fill_if_marketable(const SimOrder& o, Timestamp ts, const L3Book& book, std::vector<SimFill>& out) {
-    if (o.side == Side::Buy && book.has_ask() && book.best_ask() <= o.px) {
-        out.push_back({o.id, ts, book.best_ask(), o.qty, 'm'});
-        return true;
+Qty take_liquidity(const SimOrder& o, Timestamp ts, const L3Book& book, std::vector<SimFill>& out) {
+    Side opp = o.side == Side::Buy ? Side::Sell : Side::Buy;
+    Qty left = o.qty;
+    for (auto [px, sz] : book.top(opp, 50)) {
+        bool crosses = o.side == Side::Buy ? px <= o.px : px >= o.px;
+        if (!crosses || left == 0) break;
+        Qty q = std::min(left, sz);
+        if (q > 0) out.push_back({o.id, ts, px, q, 'm'});
+        left -= q;
     }
-    if (o.side == Side::Sell && book.has_bid() && book.best_bid() >= o.px) {
-        out.push_back({o.id, ts, book.best_bid(), o.qty, 'm'});
-        return true;
+    return o.qty - left;
+}
+
+Qty opposite_size_at_or_through(Side s, Price px, const L3Book& book) {
+    Side opp = s == Side::Buy ? Side::Sell : Side::Buy;
+    Qty n = 0;
+    for (auto [p, sz] : book.top(opp, 50)) {
+        bool crosses = s == Side::Buy ? p <= px : p >= px;
+        if (!crosses) break;
+        n += sz;
     }
-    return false;
+    return n;
 }
 
 // --- L1Model: the original rules, unchanged --------------------------------------------------
@@ -129,9 +141,10 @@ CancelCdf CancelCdf::load(const std::string& path) {
 // --- L2ProbModel --------------------------------------------------------------------------
 
 void L2ProbModel::submit(const SimOrder& o, Timestamp ts, L3Book& book) {
-    if (fill_if_marketable(o, ts, book, fills)) return;
+    Qty taken = take_liquidity(o, ts, book, fills);
+    if (taken == o.qty) return;
     Qty lv = book.level_total(o.side, o.px);
-    rest_.push_back(R{o, o.qty, static_cast<double>(lv), lv, 0, ts});
+    rest_.push_back(R{o, o.qty - taken, static_cast<double>(lv), lv, 0, ts});
 }
 
 bool L2ProbModel::cancel(OrderId id) {
@@ -157,7 +170,7 @@ void L2ProbModel::on_record(const MboRec& m, const L3Book& book, const L3Order*)
             if (passive_side(m) != s) continue;
             Price tp = book.to_ticks(m.price);
             Qty sz = m.size;
-            if (better(s, r.o.px, tp)) fill(r, r.leaves, ts, 't');        // printed through our price
+            if (better(s, r.o.px, tp)) fill(r, sz, ts, 't');             // printed through our price: up to the print
             else if (tp == r.o.px) {
                 if (static_cast<double>(sz) > r.ahead) fill(r, static_cast<Qty>(std::ceil(sz - r.ahead)), ts, 'p');
                 r.ahead = std::max(0.0, r.ahead - static_cast<double>(sz));
@@ -190,7 +203,13 @@ void L2ProbModel::on_record(const MboRec& m, const L3Book& book, const L3Order*)
             bool has = s == Side::Buy ? book.has_ask() : book.has_bid();
             if (!has) continue;
             Price opx = s == Side::Buy ? book.best_ask() : book.best_bid();
-            if (better(s, r.o.px, opx) || (opx == r.o.px && r.ahead <= 0)) fill(r, r.leaves, ts, 'c');
+            if (better(s, r.o.px, opx) || (opx == r.o.px && r.ahead <= 0)) {
+                // Up to the opposite size resting at or through our price not already matched.
+                Qty avail = opposite_size_at_or_through(s, r.o.px, book) - r.cross_used;
+                Qty q = std::min(r.leaves, std::max<Qty>(0, avail));
+                r.cross_used += q;
+                fill(r, q, ts, 'c');
+            }
         }
     }
     erase_done(rest_);
@@ -209,8 +228,9 @@ bool L2ProbModel::live(OrderId id) const {
 // --- L3Model ------------------------------------------------------------------------------
 
 void L3Model::submit(const SimOrder& o, Timestamp ts, L3Book& book) {
-    if (fill_if_marketable(o, ts, book, fills)) return;
-    rest_.push_back(R{o, o.qty, book.reserve_key()});
+    Qty taken = take_liquidity(o, ts, book, fills);
+    if (taken == o.qty) return;
+    rest_.push_back(R{o, o.qty - taken, book.reserve_key()});
 }
 
 void L3Model::submit_with_key(const SimOrder& o, std::uint64_t key) { rest_.push_back(R{o, o.qty, key}); }
@@ -243,9 +263,14 @@ void L3Model::on_record(const MboRec& m, const L3Book& book, const L3Order* fill
         Side s = rec_side(m);
         for (auto& r : rest_) {
             if (r.o.side == s) continue;
-            // An opposite order resting at a price that crosses ours would have traded with us.
+            // An opposite order resting at a price that crosses ours would have traded with us,
+            // up to its size: a later modify of the same order does not trade with us again.
             bool crosses = r.o.side == Side::Buy ? px <= r.o.px : px >= r.o.px;
-            if (crosses) fill(r, m.size, ts, 'c');
+            if (!crosses) continue;
+            Qty& used = r.cross_used[m.order_id];
+            Qty q = std::min<Qty>(r.leaves, std::max<Qty>(0, static_cast<Qty>(m.size) - used));
+            used += q;
+            fill(r, q, ts, 'c');
         }
     }
     erase_done(rest_);
