@@ -164,6 +164,48 @@ def _(COL, MUTED, contract, day, loop, mo, models, np, plt, summary):
 
 
 @app.cell
+def _(COL, contract, fills, mo, np, plt):
+    _names = {"q": "queue reached us", "c": "opposite order crossed our price", "m": "taker: quote stale on arrival",
+              "t": "traded through our price", "p": "print used up the estimated queue"}
+    _f = fills[fills.reason.isin(list(_names)) & fills.model.isin(["l3", "l2-age"])].copy()
+    _f["mk1s"] = np.where(_f.side.str.upper().str[0] == "B", 1, -1) * (_f.mid2_1s - _f.mid2) / 2
+    _g = (_f.groupby(["model", "reason"])
+            .agg(fills=("mk1s", "size"), markout_1s_ticks=("mk1s", "mean")).round(3).reset_index())
+    _g["why"] = _g.reason.map(_names)
+    _fig, _ax = plt.subplots(figsize=(8, 3))
+    for _i, _m in enumerate(["l3", "l2-age"]):
+        _r = _g[_g.model == _m]
+        _ax.barh([f"{_m}: {w}" for w in _r.why], _r.markout_1s_ticks, color=COL.get(_m, "#555555"))
+    _ax.axvline(0, color="#999999", lw=0.8)
+    _ax.set_xlabel("mean 1 s markout per fill (ticks; negative = adverse selection)")
+    _ax.set_title(f"{contract}: why each fill happened, and what the price did next", loc="left", fontsize=10)
+    _fig.tight_layout()
+    mo.vstack([
+        mo.md("""
+    ## Why each fill happened
+
+    The L3 simulator records a reason for every fill. The first guess is that being filled
+    because the queue ahead of you cleared is the safe, ordinary case, and that fills from a
+    crossing order or a stale quote are where you get picked off. In all three exported runs it
+    is the other way round. Queue fills lose 0.5 to 0.8 ticks of mid within a second, and
+    crossing and taker fills are flat or positive. The queue ahead of you only clears when
+    aggressive orders keep hitting your price, and a run of aggressive orders in one direction is
+    the information that moves the price next. So you get filled just before the level breaks.
+    That is adverse selection on passive fills.
+
+    Two cautions. The markout is measured against the mid at the fill, so it leaves out the half
+    spread a passive fill earns and a taker fill pays. And these are counterfactual: no market
+    impact, and implied and hidden liquidity are not in MBO. The touch, through and queue rules
+    report no reason.
+    """),
+        _fig,
+        mo.ui.table(_g[["model", "why", "fills", "markout_1s_ticks"]], selection=None, pagination=False,
+                    show_column_summaries=False),
+    ])
+    return
+
+
+@app.cell
 def _(mo):
     mo.md(r"""
     ## Synchronised replay: the same ten minutes under every model
