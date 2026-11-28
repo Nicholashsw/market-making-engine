@@ -27,3 +27,8 @@ notebooks/interactive/.cache/
 __marimo__/
 notebooks/interactive/html/01_*.html
 !docs/interactive/*.png
+
+!figures/l3/*.png
+
+# Private interview notes (never pushed)
+INTERVIEW.md

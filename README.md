@@ -19,6 +19,9 @@ are in [docs/architecture.md](docs/architecture.md).
 - Python tools that pull CME data from Databento, run many sessions, and measure markouts.
 - Four fill rules in the C++ engine, two of them based on queue position. A second implementation
   of the replay cross-checks the C++ engine fill for fill under all four.
+- An order-level (L3) replay of CME market-by-order data: the full FIFO queue at every price,
+  checked against every real fill, and fill models for hypothetical orders at L1, L2 and L3
+  (section "Order-level study" below).
 
 ## Data
 
@@ -107,6 +110,49 @@ are now significant at the usual 5% level. 16 October under touch goes from US$3
   a Bonferroni bar of |t| > 4.55 over 47 tests. Details in
   [results/quoting/README.md](results/quoting/README.md).
 
+<!-- L3 -->
+## Order-level study: CME euro and yen futures (6E, 6J)
+
+The ES results above rest on a guess: with top-of-book data the simulator cannot know where a
+resting order sits in the queue. For 6E and 6J the order-by-order (MBO) data was already held, so
+the full queue can be rebuilt and the guess tested.
+
+| Level | What the engine sees | Queue position |
+|---|---|---|
+| L1 | best bid and offer, trade prints | estimated: `touch`, `through`, `queue-behind`, `queue-proportional` |
+| L2 | size at every price level, prints | estimated: cancellations split by queue position or order age, calibrated on January |
+| L3 | every order, its size and priority | known: a hypothetical order gets its place in the rebuilt FIFO queue |
+
+- **Rebuild checked.** 170 contract-days (85 per product, Jan to Mar and Jul to Aug 2024). The L1
+  feed derived from the L3 book equals the published L1 feed byte for byte; 92.1% (6E) and 96.0%
+  (6J) of fills hit the front of the rebuilt queue, and every exception has the footprint of
+  self-match prevention.
+- **Fill models scored against real orders.** Copying 4.9 million real orders that joined the best
+  into each model: `touch` misses 99.1% of their fills, `queue-proportional` misses 17.5% (6E),
+  an L2 model with evenly spread cancellations overfills by 22%, the L3 model misses none and
+  adds false fills for 0.38% of unfilled orders.
+- **Adverse selection.** A quote that joins the best is half a tick ahead at the fill and
+  -0.076 ticks (6E) after 100 ms under L3; it gets worse with latency.
+- **Strategies.** Four families, chosen on January, tested once on July and August under L3 with
+  CME member fees: none is profitable; the only significant result is a loss.
+
+Details: [docs/L3_VALIDATION.md](docs/L3_VALIDATION.md) (what was checked),
+[docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md) (beliefs before and after each experiment),
+[results/l3/PREREG.md](results/l3/PREREG.md) (the plan fixed before the runs), notebooks in
+`notebooks/l3/`. The L3 fills are counterfactual: no market impact, and implied and hidden
+liquidity are not in the data. The rebuild is checked against every fill; the simulator is not
+validated for strategy P&L, which cannot be observed.
+
+```bash
+python3 tools/l3_study.py validate      # rebuild and check every contract-day
+python3 tools/l3_study.py shadow        # score the fill models against real orders
+python3 tools/l3_study.py quote calib   # then: quote open | quote latency | quote closed
+python3 tools/l3_tables.py              # summary tables in results/l3/tables/
+```
+
+These need the MBO files under `~/datasets/databento/cme_fx_futures/` (licensed, not in the repo).
+<!-- /L3 -->
+
 ## Interactive notebooks
 
 Four marimo notebooks in [`notebooks/interactive/`](notebooks/interactive/README.md) on what the
@@ -124,20 +170,20 @@ they show screenshots.
   attribution from the committed results, with the headline numbers asserted. A labelled
   hypothetical toy shows inventory-skewed quoting.
 - `04_fill_models_replay.py`: the same events replayed under touch, through, both queue rules
-  and an order-level model, using exports from the L3 simulator under development. Those
-  results are counterfactual: they assume no market impact, and implied and hidden liquidity
-  are not in MBO. The simulator is not validated.
+  and an order-level model, using exports from the order-level study above. The fills are
+  counterfactual: no market impact, and implied and hidden liquidity are not in MBO.
 
 ![A modify that increases size loses queue priority](docs/interactive/01_l3_priority_loss.png)
 
 ![Contracts ahead of a hypothetical order: order level against the engine's rules](docs/interactive/02_queue_position_and_fills.png)
+
 
 ## How to run
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/unit_tests           # 56 cases, 257 assertions
+./build/unit_tests           # 68 cases, 321 assertions
 ```
 
 To run on real data, pull a day with your own Databento key (about US$0.75 a session on average):
