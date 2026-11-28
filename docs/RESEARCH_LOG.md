@@ -334,7 +334,12 @@ rounding artefact that made a directional effect look like a finding.
 **ES order-level data.** Not bought. `tools/es_mbo_cost.py` prices (does not download) ESZ6 MBO
 for the 21 sessions of the ES study, as full UTC days (an order book needs the snapshot at 00:00
 UTC) and as the 13:30 to 20:00 window for comparison, plus a 1-session and a 3-session pilot. It
-needs the Databento API key, which this session does not have; the quote is the first step.
+needs the Databento API key (how to run it without exposing the key: `START_HERE.md`). Offline
+estimate (`--estimate`, `results/l3/es_mbo_estimate.csv`): both earlier Databento bills work out at
+US$1.676 per GB; scaling the ES mbp-1 record counts by the ratio of order-level to top-of-book
+records seen in 6E/6J gives US$26.24 to US$66.11 for the 21 full days (US$109.81 if the ES book is
+far busier than any FX day, an assumption), US$2.0 to US$8.36 for 16 Oct 2026 alone and US$2.58 to
+US$10.8 for the first three sessions. A pilot day costs little and shows the true ratio first.
 Value: ES has queues of hundreds of contracts at the best and pro-rata-free FIFO, so it would show
 whether the fill-model errors measured here grow with queue length, on exactly the sessions where
 the touch rule produced the published +US$30,125 day.

@@ -5,6 +5,9 @@ avoid being run over by the market. This is a small C++20 engine that simulates 
 real exchange data, quotes on both sides, and measures how much of the result depends on
 assumptions about when orders get filled.
 
+New here: [START_HERE.md](START_HERE.md) gives the result, a reading order and a learning
+curriculum with exercises.
+
 It is an educational implementation, small enough to read in a sitting, not a production
 high-frequency system. Design notes, the module map, configuration, limitations and future work
 are in [docs/architecture.md](docs/architecture.md).

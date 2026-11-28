@@ -4,7 +4,7 @@ Every number in the L3 documents must appear in a committed L3 result file.
     pytest tests/test_l3_claims.py
     python3 tests/test_l3_claims.py      # lists every number and where it was found
 
-Covers docs/L3_VALIDATION.md, docs/RESEARCH_LOG.md and the README section between the markers
+Covers docs/L3_VALIDATION.md, docs/RESEARCH_LOG.md, START_HERE.md and the README section between the markers
 `<!-- L3 -->` and `<!-- /L3 -->`. Each number in the text (percentages, decimals, counts with
 thousands separators, "4.9 million") is looked up among the values of results/l3/*.csv and
 results/l3/tables/*.csv: it matches if some value, or 100 times a value for a percentage,
@@ -39,7 +39,7 @@ NUM = re.compile(r"(?<![\w.])-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|(?<![\w.])-?\d+(?:\.
 
 def documents():
     out = {}
-    for p in ("docs/L3_VALIDATION.md", "docs/RESEARCH_LOG.md"):
+    for p in ("docs/L3_VALIDATION.md", "docs/RESEARCH_LOG.md", "START_HERE.md"):
         f = ROOT / p
         if f.exists():
             out[p] = f.read_text()
