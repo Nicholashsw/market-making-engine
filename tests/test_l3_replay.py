@@ -152,5 +152,7 @@ def test_open_loop_models_get_identical_instructions(mbo):
     assert len({(r["orders"], r["cancels"]) for r in rows}) == 1
     l3 = [r for r in rows if r["model"] == "l3"][0]
     assert l3["vs_l3_false"] == l3["vs_l3_missed"] == "0"
-    for r in rows:   # position is flat after the closing trade, so P&L is all cash
-        assert int(r["buys"]) + (int(r["liq_contracts"]) if int(r["sells"]) > int(r["buys"]) else 0) >= 0
+    for r in rows:   # P&L after the closing trade = P&L marked at the mid - cost of closing
+        gross, mid_end, liq = (float(r[k]) for k in ("pnl_gross_ticks", "pnl_mid_end_ticks", "liq_cost_ticks"))
+        assert abs(gross - (mid_end - liq)) < 1e-6 * max(1.0, abs(gross))
+        assert int(r["liq_contracts"]) == abs(int(r["buys"]) - int(r["sells"]))

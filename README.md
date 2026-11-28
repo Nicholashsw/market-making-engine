@@ -118,7 +118,7 @@ are now significant at the usual 5% level. 16 October under touch goes from US$3
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/unit_tests           # 68 cases, 321 assertions
+./build/unit_tests           # 70 cases, 327 assertions
 ```
 
 To run on real data, pull a day with your own Databento key (about US$0.75 a session on average):

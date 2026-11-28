@@ -198,3 +198,33 @@ TEST_CASE("quote rule: join, skew, microprice and toxic filter", "[l3][quote]") 
     t = quote_target(lim, v, 1);
     REQUIRE_FALSE(t.bid_on);
 }
+
+TEST_CASE("multi-lot: a crossing opposite order fills us only up to its size, once", "[l3][model]") {
+    auto b = three_bids();
+    b.apply(rec('C', 'A', 9, 101, 4, 2));                  // empty the offer side
+    L3Model l3;
+    L2ProbModel l2(CancelCdf{});
+    l3.submit(SimOrder{70, Side::Buy, 101, 10}, 3, b);     // a 10-lot bid alone at 101
+    l2.submit(SimOrder{70, Side::Buy, 101, 10}, 3, b);
+    for (auto r : {rec('A', 'A', 20, 101, 2, 4), rec('M', 'A', 20, 101, 1, 5), rec('M', 'A', 20, 101, 2, 6)}) {
+        b.apply(r);
+        l3.on_record(r, b, nullptr);
+        l2.on_record(r, b, nullptr);
+    }
+    Qty q3 = 0, q2 = 0;
+    for (auto& f : l3.fills) q3 += f.qty;
+    for (auto& f : l2.fills) q2 += f.qty;
+    REQUIRE(q3 == 2);        // the 2-lot offer, once; its modifies do not trade with us again
+    REQUIRE(q2 == 2);        // L2 is capped by the size resting at our price, not our 10 lots
+}
+
+TEST_CASE("multi-lot: an order that crosses on arrival walks the book and rests the rest", "[l3][model]") {
+    auto b = three_bids();
+    b.apply(rec('A', 'A', 10, 102, 3, 2));
+    L3Model m;
+    m.submit(SimOrder{71, Side::Buy, 101, 6}, 3, b);       // offers: 4 at 101, 3 at 102 (above our limit)
+    Qty taken = 0;
+    for (auto& f : m.fills) { taken += f.qty; REQUIRE(f.px == 101); REQUIRE(f.reason == 'm'); }
+    REQUIRE(taken == 4);
+    REQUIRE(m.live(71));                                   // 2 left resting at 101
+}
