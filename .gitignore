@@ -20,3 +20,10 @@ __pycache__/
 ocaml/_build/
 *.install
 !figures/hero.png
+
+# Interactive notebooks: cached licensed-data slices, marimo session caches, and the HTML
+# exports of notebooks that show order-level rows (01). Screenshots in docs/interactive are kept.
+notebooks/interactive/.cache/
+__marimo__/
+notebooks/interactive/html/01_*.html
+!docs/interactive/*.png
