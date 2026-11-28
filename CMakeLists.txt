@@ -21,6 +21,9 @@ add_library(mm_engine_core STATIC
     core/Events.cpp
     orderbook/OrderBook.cpp
     market_data/CsvFeedReader.cpp
+    market_data/MboFile.cpp
+    orderbook/L3Book.cpp
+    simulator/QueueModels.cpp
     execution/OMS.cpp
     risk/RiskManager.cpp
     simulator/ExchangeSimulator.cpp
@@ -32,6 +35,10 @@ target_include_directories(mm_engine_core PUBLIC ${CMAKE_SOURCE_DIR})
 # --- Runner -----------------------------------------------------------------
 add_executable(run_backtest apps/run_backtest.cpp)
 target_link_libraries(run_backtest PRIVATE mm_engine_core)
+
+# --- Order-level replay -----------------------------------------------------
+add_executable(l3_replay apps/l3_replay.cpp)
+target_link_libraries(l3_replay PRIVATE mm_engine_core)
 
 # --- Tests ------------------------------------------------------------------
 enable_testing()
