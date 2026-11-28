@@ -97,6 +97,11 @@ def quote_open():
     g = d.groupby(["config", "product", "model"], sort=False)
     agg["ahead_mae"] = g.mae_w.sum() / g.ahead_n.sum()
     agg["ahead_bias"] = g.bias_w.sum() / g.ahead_n.sum()
+    for c in "qctmpl":
+        if f"n_{c}" in d:
+            d[f"mo_{c}_w"] = d[f"markout_1s_{c}_ticks"].fillna(0) * d[f"n_{c}"]
+            agg[f"contracts_{c}"] = g[f"n_{c}"].sum()
+            agg[f"markout_1s_{c}_ticks"] = d.groupby(["config", "product", "model"], sort=False)[f"mo_{c}_w"].sum() / g[f"n_{c}"].sum()
     ref = agg.xs("l3", level="model")["orders_filled"]
     agg["fills_vs_l3"] = [r.orders_filled / ref.loc[(c, p)] for (c, p, _), r in agg.iterrows()]
     agg.reset_index().to_csv(T / "open_loop_by_model.csv", index=False)

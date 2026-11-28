@@ -183,8 +183,22 @@ most often when the queue is being eaten by someone who knows the price is about
 that overfill also flatter fill quality: l2-uniform's markouts are a third as bad as L3's because
 its extra fills are the ones where the price did not move through.
 
-**Belief now.** Passive fills at the best of a liquid FX future lose money before fees for a slow,
-uninformed quoter. Any edge must come from choosing when to be in the queue, not from being in it.
+**Refinement (split by how each fill happened, `open_loop_by_model.csv`, columns by reason).**
+The average hides two kinds of fill. Fills where the queue ahead was used up (`q`, 549,924 of
+794,462 contracts in 6E) are close to break-even after one second: -0.019 ticks (6J -0.031),
+spread included. The loss sits in stale quotes: an order left alone at a price everyone else had
+abandoned, until an opposite order arrived at it (`c`, -0.147 in 6E, -0.168 in 6J), and an order
+that reached the exchange already crossed after the 100 us entry latency and traded as a taker
+(`m`, -0.172 and -0.219). The first reading of this entry ("filled when an informed aggressor eats
+the queue") was mostly wrong: the queue fills themselves are nearly fair; staleness is the cost.
+This split was first seen by the interactive notebooks (PR #1) on three 10-minute slices and then
+confirmed here on all days.
+
+**Belief now.** Passive fills at the best of a liquid FX future lose money before fees for a slow
+quoter, and the loss comes from quotes that are stale: not moved in time when the price leaves
+them, or arriving after the price has passed. Even the true queue fills earn less than a member's
+fee (-0.019 ticks is about US$0.12 against US$0.351 per side). Any edge must come from speed and
+from choosing when to be in the queue, not from being in it.
 
 ---
 

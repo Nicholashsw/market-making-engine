@@ -361,7 +361,10 @@ int quote_main(int argc, char** argv) {
            "orders,cancels,fills,contracts,buys,sells,liq_contracts,pnl_mid_end_ticks,liq_cost_ticks,pnl_gross_ticks,"
            "max_drawdown_ticks,inv_mean_abs,inv_max_abs";
     for (auto h : kHorizonNames) out << ",markout_" << h << "_ticks";
-    out << ",markout_n,orders_filled,vs_l3_false,vs_l3_missed,vs_l3_dt_us_median,ahead_mae,ahead_bias,ahead_n\n";
+    out << ",markout_n,orders_filled,vs_l3_false,vs_l3_missed,vs_l3_dt_us_median,ahead_mae,ahead_bias,ahead_n";
+    const std::string reasons = "qctmpl";
+    for (char c : reasons) out << ",n_" << c << ",markout_1s_" << c << "_ticks";
+    out << '\n';
     for (int k = 0; k < M; ++k) {
         auto& a = acct[k];
         const Strat& st = strat[open ? 0 : k];
@@ -394,7 +397,18 @@ int quote_main(int argc, char** argv) {
         for (int h = 0; h < 4; ++h) out << ',' << (w[h] ? mo[h] / w[h] : std::nan(""));
         out << ',' << w[0] << ',' << a.by_order.size() << ',' << fls << ',' << mis << ',' << dt_med << ','
             << (a.ahead_n ? a.ahead_abs / a.ahead_n : std::nan("")) << ','
-            << (a.ahead_n ? a.ahead_err / a.ahead_n : std::nan("")) << ',' << a.ahead_n << '\n';
+            << (a.ahead_n ? a.ahead_err / a.ahead_n : std::nan("")) << ',' << a.ahead_n;
+        // 1 s markout by fill reason (spread at the fill included), contract-weighted.
+        for (char c : reasons) {
+            double m1 = 0, wt = 0;
+            for (auto& fr : a.f) {
+                if (fr.reason != c || fr.mo[1] == kNone) continue;
+                m1 += (fr.mo[1] / 2.0 - static_cast<double>(fr.px)) * (fr.side == Side::Buy ? 1 : -1) * fr.qty;
+                wt += fr.qty;
+            }
+            out << ',' << wt << ',' << (wt ? m1 / wt : std::nan(""));
+        }
+        out << '\n';
     }
     if (kv.count("fills_out")) {
         std::ofstream fo(kv["fills_out"]);
