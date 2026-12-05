@@ -99,4 +99,11 @@ clear it is described, not claimed.
 
 ## Amendments
 
-None yet.
+**Amendment 1, 5 December 2026.** Before any 6E or 6J replay was run, four more days of 6J MBO
+were bought with leftover Databento credit: 29 April and 1 May 2024 (Ministry of Finance yen
+buying around Golden Week and after the FOMC decision) and 11 and 12 July 2024 (soft US CPI
+followed by intervention). They are run and labelled by the rules above, with 1 May added to the
+event calendar as an FOMC day, and reported as a third, supplementary period. They are in none of
+the 80 tests. `tools/mbo_feed.py` now accepts a job that holds only one product. The
+rounded-mid engine is HEAD with the strategy change in 8955ecf reversed in
+`strategy/MarketMaker.cpp` only, so the two engines differ in the mid and nothing else.
