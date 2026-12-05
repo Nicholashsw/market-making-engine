@@ -7,7 +7,8 @@ Usage: python3 tools/mbo_feed.py JOB_DIR [JOB_DIR ...]
 Each JOB_DIR holds one glbx-mdp3-YYYYMMDD.mbo.dbn.zst per UTC day plus manifest.json;
 a job with a file missing from its manifest is skipped. For every UTC weekday and product
 the contract is the outright with the most traded contracts on the previous weekday in the
-job (the same day for the job's first weekday). The book is rebuilt from the start of the
+job (the same day for the job's first weekday). A job may hold
+one product only (the 6J intervention days). The book is rebuilt from the start of the
 day; rows inside the window are written to
 ~/datasets/databento/cme_fx_futures/mm_feeds/databento_cme_<product>_{tob,trades}_<window>_<YYYYMMDD>.csv.gz
 in the engine's formats (prices in ticks, ts_recv timestamps), and databento_cme_6e6j_feed_checks_d_20240101_20240816.csv is updated.
@@ -180,8 +181,8 @@ def run_job(job):
             v = {s: n for s, n in vols[src].items() if s[:2] == prod}
             if v and max(v.values()) > 0:
                 contracts[prod] = max(v, key=v.get)
-        if len(contracts) < 2:
-            print(f"{day}: no volume for {2 - len(contracts)} product(s) on {src}, skipped")
+        if not contracts:
+            print(f"{day}: no 6E or 6J volume on {src}, skipped")
             continue
         got = build(files[day], day, contracts)
         for r in got:

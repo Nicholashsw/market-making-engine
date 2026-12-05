@@ -25,7 +25,8 @@ FEEDS = os.path.expanduser("~/datasets/databento/cme_fx_futures/mm_feeds")
 HOLIDAYS = {"2024-01-15", "2024-02-19"}
 EVENTS = set("2024-" + d for d in (
     "01-05 02-02 03-08 01-11 02-13 03-12 01-31 03-20 01-25 03-07 01-23 03-19 "
-    "07-05 08-02 07-11 08-14 07-31 07-18").split())
+    "07-05 08-02 07-11 08-14 07-31 07-18 "
+    "05-01").split())  # 05-01: FOMC, supplementary 6J day (Amendment 1)
 BASE = ("2024-01-02", "2024-03-28")
 H = 3600 * 10**9
 
