@@ -119,7 +119,13 @@ are now significant at the usual 5% level. 16 October under touch goes from US$3
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ./build/unit_tests           # 70 cases, 327 assertions
+python3 -m pytest tests -q   # no licensed data needed
 ```
+
+The replay tests run `build/l3_replay` on a seeded synthetic MBO stream; the other pytest checks
+compare every number quoted in this README, `docs/` and `results/` with the result files. They
+check the code and the write-up against each other; they do not rerun the studies, which need the
+licensed Databento files. The engine and both apps build on macOS and on Linux (GCC), where the full test suite passes.
 
 To run on real data, pull a day with your own Databento key (about US$0.75 a session on average):
 

@@ -90,7 +90,8 @@ order's outcome is in the data, each model's prediction can be scored.
 6J (all days): touch 99.0% missed; queue-behind 37.8% missed, 0.15% false; queue-proportional
 17.4% and 0.65%; l2-uniform 1.8% and 2.5%; l2-prob 4.4% and 1.9%; l2-age 25.4% and 0.38%;
 l3 0% and 0.23%. The test set (July and August) gives the same ordering
-(`shadow_by_model.csv`, `split = test`).
+(`shadow_by_model.csv`, `split = test`). The all-days rows include the January days on which l2-prob
+and l2-age were calibrated, so for those two models the test-set rows are the out-of-sample ones.
 
 Why the models fail the way they do:
 

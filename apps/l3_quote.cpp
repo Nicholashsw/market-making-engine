@@ -342,7 +342,7 @@ int quote_main(int argc, char** argv) {
                 bo.first += f.qty;
                 a.f.push_back(FillRec{f.ts, side, f.px, f.qty, mid2(), {kNone, kNone, kNone, kNone}, f.reason});
                 for (int h = 0; h < 4; ++h) marks.push(Mark{f.ts + kHorizons[h], k, a.f.size() - 1, h});
-                a.inv_max = std::max(a.inv_max, std::llabs(a.pos));
+                a.inv_max = std::max<Qty>(a.inv_max, a.pos < 0 ? -a.pos : a.pos);
                 // The fill notice reaches the strategy fill_ns after the capture time of the
                 // record that produced it: the same clock as the market data it sees.
                 if (!open) notes.push(Note{static_cast<Timestamp>(r.ts_recv) + fill_ns, seq++, k, f});
