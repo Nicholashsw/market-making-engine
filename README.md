@@ -5,6 +5,9 @@ avoid being run over by the market. This is a small C++20 engine that simulates 
 real exchange data, quotes on both sides, and measures how much of the result depends on
 assumptions about when orders get filled.
 
+New here: [START_HERE.md](START_HERE.md) gives the result, a reading order and a learning
+curriculum with exercises.
+
 It is an educational implementation, small enough to read in a sitting, not a production
 high-frequency system. Design notes, the module map, configuration, limitations and future work
 are in [docs/architecture.md](docs/architecture.md).
@@ -19,6 +22,9 @@ are in [docs/architecture.md](docs/architecture.md).
 - Python tools that pull CME data from Databento, run many sessions, and measure markouts.
 - Four fill rules in the C++ engine, two of them based on queue position. A second implementation
   of the replay cross-checks the C++ engine fill for fill under all four.
+- An order-level (L3) replay of CME market-by-order data: the full FIFO queue at every price,
+  checked against every real fill, and fill models for hypothetical orders at L1, L2 and L3
+  (section "Order-level study" below).
 
 ## Data
 
@@ -112,8 +118,14 @@ are now significant at the usual 5% level. 16 October under touch goes from US$3
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-./build/unit_tests           # 56 cases, 257 assertions
+./build/unit_tests           # 70 cases, 327 assertions
+python3 -m pytest tests -q   # no licensed data needed
 ```
+
+The replay tests run `build/l3_replay` on a seeded synthetic MBO stream; the other pytest checks
+compare every number quoted in this README, `docs/` and `results/` with the result files. They
+check the code and the write-up against each other; they do not rerun the studies, which need the
+licensed Databento files. The engine and both apps build on macOS and on Linux (GCC), where the full test suite passes.
 
 To run on real data, pull a day with your own Databento key (about US$0.75 a session on average):
 
@@ -132,3 +144,48 @@ rule. The two queue rules also need the trade prints as a third argument:
 Requirements: a C++20 compiler, CMake 3.16+, macOS or Linux. `third_party/catch.hpp` is the
 vendored Catch2 v2.13.10 test framework (Boost Software License 1.0); everything else is MIT
 ([`LICENSE`](LICENSE)).
+
+<!-- L3 -->
+## Order-level study: CME euro and yen futures (6E, 6J)
+
+The ES results above rest on a guess: with top-of-book data the simulator cannot know where a
+resting order sits in the queue. For 6E and 6J the order-by-order (MBO) data was already held, so
+the full queue can be rebuilt and the guess tested.
+
+| Level | What the engine sees | Queue position |
+|---|---|---|
+| L1 | best bid and offer, trade prints | estimated: `touch`, `through`, `queue-behind`, `queue-proportional` |
+| L2 | size at every price level, prints | estimated: cancellations split by queue position or order age, calibrated on January |
+| L3 | every order, its size and priority | known: a hypothetical order gets its place in the rebuilt FIFO queue |
+
+- **Rebuild checked.** 170 contract-days (85 per product, Jan to Mar and Jul to Aug 2024). 92.1%
+  (6E) and 96.0% (6J) of real fills hit the front of the rebuilt queue, and every exception has
+  the footprint of self-match prevention. (Its top of book also equals, byte for byte, the L1 feed
+  the earlier study built from the same data: a consistency check, not a comparison with CME's
+  own best prices, which include implied orders.)
+- **Fill models scored against real orders.** Copying 4.9 million real orders that joined the best
+  into each model: `touch` misses 99.1% of their fills, `queue-proportional` misses 17.5% (6E),
+  an L2 model with evenly spread cancellations overfills by 22%. (The L3 model cannot be scored
+  this way: placed right in front of the real order, it cannot miss; its evidence is the
+  head-of-queue test.)
+- **Adverse selection.** A quote that joins the best is half a tick ahead at the fill and
+  -0.076 ticks (6E) after 100 ms under L3; it gets worse with latency.
+- **Strategies.** Four families, chosen on January, tested once on July and August under L3 with
+  CME member fees: none is significantly profitable; the only significant result is a loss.
+
+Details: [docs/L3_VALIDATION.md](docs/L3_VALIDATION.md) (what was checked),
+[docs/RESEARCH_LOG.md](docs/RESEARCH_LOG.md) (beliefs before and after each experiment),
+[results/l3/PREREG.md](results/l3/PREREG.md) (the plan fixed before the runs), notebooks in
+`notebooks/l3/`. The L3 fills are counterfactual: no market impact, and implied and hidden
+liquidity are not in the data. The rebuild is checked against every fill; the simulator is not
+validated for strategy P&L, which cannot be observed.
+
+```bash
+python3 tools/l3_study.py validate      # rebuild and check every contract-day
+python3 tools/l3_study.py shadow        # score the fill models against real orders
+python3 tools/l3_study.py quote calib   # then: quote open | quote latency | quote closed
+python3 tools/l3_tables.py              # summary tables in results/l3/tables/
+```
+
+These need the MBO files under `~/datasets/databento/cme_fx_futures/` (licensed, not in the repo).
+<!-- /L3 -->

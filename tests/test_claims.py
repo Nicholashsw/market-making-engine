@@ -27,7 +27,9 @@ from scipy import stats
 ROOT = Path(__file__).resolve().parents[1]
 RES = ROOT / "results"
 RULES = ["touch", "through", "queue-proportional", "queue-behind"]
-DOCS = ["README.md", *sorted(f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md"))]
+# The L3 documents are checked by tests/test_l3_claims.py.
+L3_DOCS = {"docs/L3_VALIDATION.md", "docs/RESEARCH_LOG.md"}
+DOCS = ["README.md", *sorted(f"docs/{p.name}" for p in (ROOT / "docs").glob("*.md") if f"docs/{p.name}" not in L3_DOCS)]
 TEXT = {d: (ROOT / d).read_text() for d in [*DOCS, "results/PREREG.md", "results/quoting/README.md",
                                             "results/quoting/PREREG.md"]}
 MONTHS = list(calendar.month_name)[1:]
@@ -298,7 +300,7 @@ fact("README, C++20", R, r"C\+\+20", "CMakeLists.txt", "CMAKE_CXX_STANDARD", boo
 fact("README, Four fill rules", R, r"Four fill rules", "multiday_summary.csv", "rules", sorted(S.rule.unique()) == sorted(RULES))
 
 
-def test_build():
+def build_unit_tests():
     for cand in (os.environ.get("MME_BUILD"), ROOT / "build"):
         if cand and (Path(cand) / "unit_tests").exists():
             return Path(cand) / "unit_tests"
@@ -311,7 +313,7 @@ def test_build():
 def unit_test_counts():
     if not shutil.which("cmake") and not os.environ.get("MME_BUILD") and not (ROOT / "build/unit_tests").exists():
         return None, None
-    out = subprocess.run([str(test_build())], capture_output=True, text=True, cwd=tempfile.gettempdir()).stdout
+    out = subprocess.run([str(build_unit_tests())], capture_output=True, text=True, cwd=tempfile.gettempdir()).stdout
     m = re.search(r"All tests passed \((\d+) assertions? in (\d+) test cases?\)", out)
     return (int(m.group(2)), int(m.group(1))) if m else (None, None)
 
@@ -478,7 +480,10 @@ def allowed(t):
 def coverage():
     covered, allow, missing = 0, [], []
     for d in [*DOCS, Q]:
+        l3 = re.search(r"<!-- L3 -->.*?<!-- /L3 -->", TEXT[d], re.S) if d == "README.md" else None
         for t in tokens(d):
+            if l3 and l3.start() <= t.start < l3.end():
+                continue   # the README's L3 section is checked by tests/test_l3_claims.py
             if (d, t.start) in COVERED:
                 covered += 1
             elif allowed(t):

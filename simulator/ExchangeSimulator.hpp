@@ -98,6 +98,13 @@ public:
     void on_trade(const TradeEvent& tr);
 
     std::size_t live_orders() const { return resting_.size(); }
+    bool is_live(OrderId id) const { return resting_.count(id) > 0; }
+    // The queue rules' estimate of the size ahead of a resting order (empty when unknown or
+    // when the rule does not track a queue).
+    std::optional<Qty> queue_ahead(OrderId id) const {
+        auto it = resting_.find(id);
+        return it == resting_.end() ? std::nullopt : it->second.ahead;
+    }
 
 private:
     struct Resting {
