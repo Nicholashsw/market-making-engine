@@ -107,3 +107,18 @@ event calendar as an FOMC day, and reported as a third, supplementary period. Th
 the 80 tests. `tools/mbo_feed.py` now accepts a job that holds only one product. The
 rounded-mid engine is HEAD with the strategy change in 8955ecf reversed in
 `strategy/MarketMaker.cpp` only, so the two engines differ in the mid and nothing else.
+
+**Amendment 2, 5 December 2026.** Written after the main-window results above were seen and
+before any of the windows below was built or run. The busiest hour of trading on 29 April was
+04:00 UTC and on 1 May it was 20:00 UTC, both outside the main window, so the main window missed
+those two interventions. Two exploratory windows are added, fixed by the event clock and not
+by results:
+
+- Tokyo window, 00:00 to 06:00 UTC (the same hours as the Bank of Japan mornings), for 6J on
+  all four supplementary days: 29 April, 1 May, 11 July and 12 July 2024.
+- Post-FOMC window, 18:00 to 24:00 UTC, for 6J on 1 May 2024. The FOMC statement was released
+  at 18:00 UTC.
+
+They are run with the same settings, fill rules and both mids, each starting flat. They are
+exploratory only: in none of the 80 tests, and reported in their own table
+(`results/fx_mm/windows.csv`) next to the other non-main windows.
