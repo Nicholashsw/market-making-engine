@@ -13,6 +13,8 @@ none of the 80 tests. Writes, in results/fx_mm/:
   by_cell.csv  per product, fill rule and mid over the pre-registered non-thin days: daily PnL,
                fill-weighted mean markouts, and the OLS of daily PnL on the contract's move
   tests.csv    the 80 pre-registered tests with p-values and the Bonferroni verdict
+  windows.csv  every non-main window (Tokyo, post-FOMC): fills, PnL and markouts per fill
+               rule and mid; exploratory, not tested (Amendment 2)
 """
 import numpy as np
 import pandas as pd
@@ -101,6 +103,9 @@ def main():
     pd.DataFrame(summary).to_csv(f"{RES}/summary.csv", index=False)
     pd.DataFrame(by_cell).to_csv(f"{RES}/by_cell.csv", index=False)
     tests.to_csv(f"{RES}/tests.csv", index=False)
+    w = days[days["window"] != "main"].sort_values(["window", "product", "date", "rule", "mid"])
+    w[["window", "product", "date", "rule", "mid", "fills", "pnl_usd"] + [f"mo_{h}" for h in HORIZONS]].to_csv(
+        f"{RES}/windows.csv", index=False)
     print(pd.DataFrame(by_cell).round(2).to_string(index=False))
     print(f"\n{len(tests)} tests, {int(tests['clears_bonferroni'].sum())} clear p < {ALPHA:.6f}")
 
