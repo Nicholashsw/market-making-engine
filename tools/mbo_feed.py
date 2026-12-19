@@ -28,7 +28,9 @@ import numpy as np
 OUT = os.path.expanduser("~/datasets/databento/cme_fx_futures/mm_feeds")
 TICK = {"6E": 50_000, "6J": 500}  # min price increment in 1e-9 units
 OUTRIGHT = re.compile(r"^6[EJ][FGHJKMNQUVXZ]\d$")
-TOKYO_DAYS = {"2024-01-23", "2024-03-19", "2024-07-31"}
+TOKYO_DAYS = {"2024-01-23", "2024-03-19", "2024-07-31",
+              "2024-04-29", "2024-05-01", "2024-07-11", "2024-07-12"}  # last four: Amendment 2
+POSTFOMC_DAYS = {"2024-05-01"}  # 18:00 to 24:00 UTC, Amendment 2
 CHUNK = 2_000_000
 F_LAST = 128
 HOUR = 3600 * 10**9
@@ -73,6 +75,7 @@ def build(path, day, contracts):
     wins = {}
     for prod, sym in contracts.items():
         spec = [("main", 12, 20)] + ([("tokyo", 0, 6)] if prod == "6J" and str(day) in TOKYO_DAYS else [])
+        spec += [("postfomc", 18, 24)] if prod == "6J" and str(day) in POSTFOMC_DAYS else []
         wins[prod] = [Window(day, prod, n, a, b, sym) for n, a, b in spec]
     iid = {s[:2]: i for i, s in ids.items()}
     book = {p: ({}, {}, {}) for p in wins}  # orders {oid: [side, px, sz]}, bids {px: sz}, asks {px: sz}
